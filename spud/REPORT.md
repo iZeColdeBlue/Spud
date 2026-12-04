@@ -82,3 +82,7 @@ All code for M0–M4 is written, type-checks and builds. 130 automated tests pas
 - **No "Unmark Doc" action.** It is not in the blueprint; a mistaken Doc can be cleared by deleting the frame (its files go through the delete confirmation).
 - **Scanning:** listing Docs loads every page of the file (`documentAccess: dynamic-page` requires it), which can be slow in very large files.
 - **Token handling:** the token is held in UI memory while the plugin is open and sent only to `api.github.com`.
+
+## 5. Further development
+
+- **Template repository for onboarding.** Provide a ready-made GitHub template repo (docs folder already set up) so testers create their repository from it instead of from scratch. Noted after the v0.1 onboarding walkthrough, 2026-12-04.
