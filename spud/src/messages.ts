@@ -82,16 +82,18 @@ export type SelectionInfo = {
 /** Companion tab (handoff 03): per user, all files (clientStorage). */
 export type CompanionPrefs = {
   autoConnect: boolean;
+  /** colour of new flow arrows, an ANNOTATION_COLORS name */
+  flowColor: string;
   /** keys of collapsed cards / lists; default: everything open */
   closed: string[];
 };
-export const DEFAULT_COMPANION_PREFS: CompanionPrefs = { autoConnect: false, closed: [] };
+export const DEFAULT_COMPANION_PREFS: CompanionPrefs = { autoConnect: false, flowColor: "Yellow", closed: [] };
 
 /** Private to this user, per file (clientStorage, Q-N1). No frame link yet (HANDOFF-03 §7). */
 export type QuickNote = { id: string; text: string; /** ISO date */ createdAt: string; /** was added as an annotation (Q-N2: kept, marked) */ annotated?: boolean };
 
 /** Canvas selection, minus the plugin's own arrows and annotations. */
-export type SelectionCounts = { objects: number; frames: number };
+export type SelectionCounts = { objects: number };
 
 export type BuiltPayload = {
   docId: string;
@@ -118,10 +120,12 @@ export type UIToMain =
   | { type: "build"; docsFolder: string }
   | { type: "savePrefs"; prefs: CompanionPrefs }
   | { type: "saveNotes"; notes: QuickNote[] }
-  /** connect the selected frames in selection order */
+  /** connect the selected objects in selection order */
   | { type: "connect" }
   /** one annotation per selected object; color = an ANNOTATION_COLORS name */
-  | { type: "annotate"; title: string; text: string; color: string };
+  | { type: "annotate"; title: string; text: string; color: string }
+  /** test (round 2, Q9): the selected flow as one PNG */
+  | { type: "exportFlow" };
 
 export type MainToUI =
   /** fileId: stable per-file id (figma.fileKey is not available to public plugins) */
@@ -133,5 +137,6 @@ export type MainToUI =
   | { type: "announce"; text: string; /** show it as a note too (Q-F2 "already connected") */ note?: boolean }
   | { type: "built"; docs: BuiltPayload[]; fileKey?: string }
   | { type: "progress"; text: string }
+  | { type: "flowImage"; bytes: Uint8Array; scale: number; count: number }
   /** `build`: the failed request was a conversion, so the UI should stop waiting for "built". */
   | { type: "error"; message: string; build?: boolean };

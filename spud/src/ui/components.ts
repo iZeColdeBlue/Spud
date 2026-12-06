@@ -456,8 +456,8 @@ export function colorPicker(o: { id: string; selected: string; onSelect: (name: 
   );
 }
 
-export function textArea(o: { id: string; value: string; placeholder: string; height: number; label?: string; onInput: (v: string) => void }): HTMLTextAreaElement {
-  const t = h("textarea", { id: o.id, class: "area", value: o.value, placeholder: o.placeholder, style: `height:${o.height}px`, "aria-label": o.label });
+export function textArea(o: { id: string; value: string; placeholder: string; height: number; label?: string; describedBy?: string; onInput: (v: string) => void }): HTMLTextAreaElement {
+  const t = h("textarea", { id: o.id, class: "area", value: o.value, placeholder: o.placeholder, style: `height:${o.height}px`, "aria-label": o.label, "aria-describedby": o.describedBy });
   t.oninput = () => o.onInput(t.value);
   return t;
 }

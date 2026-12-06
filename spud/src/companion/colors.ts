@@ -12,6 +12,5 @@ export const ANNOTATION_COLORS: readonly AnnotationColor[] = [
 ];
 export const colorByName = (name: string): AnnotationColor => ANNOTATION_COLORS.find((c) => c.name === name) ?? ANNOTATION_COLORS[0];
 
-/** Flow arrows: one default style for now (§4.1). Annotation card body: text on white. */
-export const FLOW_COLOR = "#757575";
+/** Annotation card body: text on white. Flow arrows use ANNOTATION_COLORS too. */
 export const CARD_BODY = { fill: "#FFFFFF", text: NAVY } as const;

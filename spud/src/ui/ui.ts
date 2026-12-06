@@ -74,7 +74,6 @@ import {
   noteTime,
   parseRepoLink,
   repoLink,
-  savesTo,
   type BannerModel,
   type IssueKind,
 } from "./logic";
@@ -89,7 +88,7 @@ const S = {
   file: { ...DEFAULT_FILE_CONFIG } as FileConfig,
   user: { ...DEFAULT_USER_CONFIG } as UserConfig,
   /** onboarding / "Change for everyone" draft; Back keeps it */
-  draft: { link: "", token: "", folder: "docs", branch: "", branchSaved: false, branchGuide: "design-docs" },
+  draft: { link: "", token: "", folder: "", branch: "", branchSaved: false, branchGuide: "" },
   test: "untested" as TestState,
   testBanners: [] as BannerModel[],
   linkError: "",
@@ -140,9 +139,11 @@ const S = {
   notes: [] as QuickNote[],
   noteDraft: "",
   ann: { title: "", text: "", color: ANNOTATION_COLORS[0].name },
+  /** inline hint after Create with both annotation fields empty */
+  annHint: "",
   /** the Annotation card's own Create is waiting for main, so its fields clear on success */
   annPending: false,
-  counts: { objects: 0, frames: 0 } as SelectionCounts,
+  counts: { objects: 0 } as SelectionCounts,
   /** the note whose "Add as annotation" is waiting for main */
   notePending: "",
   /** Q-F2: "already connected" note under Connect */
@@ -403,6 +404,7 @@ function vRepo() {
     body: [
       heading(2, "Create a repository"),
       h("p", { class: "lead" }, "A repository, or repo, is a folder on GitHub that keeps every version of your docs. Make it private if the docs are internal."),
+      h("p", { class: "lead" }, "You can use an existing repository or create a new one."),
       ghWindow(
         "github.com/new",
         [
@@ -442,7 +444,13 @@ function vToken() {
       ]),
       steps(
         [
-          "On GitHub, click your profile picture (top right), then Settings. Open Credentials, then Fine-grained personal access tokens, then Generate new token. Confirm it's you if GitHub asks",
+          h(
+            "span",
+            {},
+            "On GitHub, click your profile picture (top right), then Settings. Open ",
+            h("span", { style: "display:inline-flex;vertical-align:-2px" }, icon("key", 14, 1.7)),
+            " Credentials, then Fine-grained personal access tokens, then Generate new token. Confirm it's you if GitHub asks. On a narrow window, open the menu first to see this option.",
+          ),
           h("span", {}, "Name it, for example ", code("Figma access token"), ", and set an expiration, for example 7 days for a test"),
           "Repository access: Only select repositories, then pick the repository you created",
           "Permissions: click Add permission (top right), search Contents, add it, then set its access to Read and write",
@@ -451,10 +459,10 @@ function vToken() {
         true,
       ),
       extLink("Full guide with screenshots", LINKS.guideToken),
-      banner({ kind: "info", title: "Only saved on your device", body: "Your access token stays on this computer. It is never saved in the Figma file." }, onBannerAction),
+      h("p", { class: "small-muted" }, "Your access token stays on this computer. It is never saved in the Figma file."),
     ],
     footer: [
-      field({ id: "token", label: "Fine-grained token", type: "password", required: true, value: S.draft.token, placeholder: "•••••••••••••••••••", onInput: (v) => ((S.draft.token = v), p.update()) }),
+      field({ id: "token", label: "Fine-grained token", type: "password", required: true, value: S.draft.token, placeholder: "github_pat_…", onInput: (v) => ((S.draft.token = v), p.update()) }),
       footerRow(backBtn(() => go("repo")), p.b),
     ],
   });
@@ -538,15 +546,15 @@ function vConnect() {
     body: [
       heading(2, "Test your connection"),
       h("p", { class: "lead" }, "It stays on this computer. It is never saved in the Figma file."),
-      field({ id: "c-link", label: "Repository link", required: true, value: S.draft.link, error: S.linkError, onInput: changed("link") }),
-      field({ id: "c-token", label: "Fine-grained token", type: "password", required: true, value: S.draft.token, onInput: changed("token") }),
+      field({ id: "c-link", label: "Repository link", required: true, value: S.draft.link, placeholder: "https://github.com/your-name/design-docs", error: S.linkError, onInput: changed("link") }),
+      field({ id: "c-token", label: "Fine-grained token", type: "password", required: true, value: S.draft.token, placeholder: "github_pat_…", onInput: changed("token") }),
       field({
         id: "c-folder",
         label: "Folder",
         optional: true,
         value: S.draft.folder,
         placeholder: "docs",
-        help: "The folder in your repository where all docs are saved, so you can find them later.",
+        help: "The folder in your repository where all docs are saved, so you can find them later. Leave it empty to use docs.",
         onInput: changed("folder"),
       }),
       S.draft.branchSaved
@@ -555,6 +563,7 @@ function vConnect() {
             label: "Branch",
             optional: true,
             value: S.draft.branch,
+            placeholder: "design-docs",
             help: h("span", {}, "The branch your docs are saved on. ", inLink("More about branches", openBranchGuide, true)),
             onInput: changed("branch"),
           })
@@ -729,9 +738,6 @@ function homeBody(empty: boolean): Node[] {
       ),
     );
   } else {
-    const box = banner({ kind: "info", title: "This file saves to", body: savesTo(eff(), S.defaultBranch) }, onBannerAction);
-    box.classList.add("saves-to");
-    out.push(box);
     if (!S.user.token)
       out.push(banner({ kind: "info", title: "Add your token to sync", body: "Your token is personal and stays on this computer.", link: { label: "Add token", action: "replaceToken" } }, onBannerAction));
     if (S.remoteBanner) out.push(banner(S.remoteBanner, onBannerAction));
@@ -942,7 +948,7 @@ function vDocForm() {
     label: "Title",
     required: true,
     value: f.title,
-    placeholder: isNew ? "e.g. Checkout payment form" : "",
+    placeholder: "e.g. Checkout payment form",
     help: isNew ? "Becomes the file name and the heading." : "Filled in from the doc. Becomes the file name and the heading.",
     onInput: (v) => set({ title: v }),
   });
@@ -954,7 +960,7 @@ function vDocForm() {
     f.issueDraft = "";
     render();
   };
-  const issue = field({ id: "f-issue", label: "Related issue", optional: true, value: f.issueDraft, placeholder: "Paste an issue link", help: "Added as a row in the table.", onInput: (v) => set({ issueDraft: v }) });
+  const issue = field({ id: "f-issue", label: "Related issue", optional: true, value: f.issueDraft, placeholder: "e.g. https://github.com/your-name/design-docs/issues/12", help: "Link to the task this design belongs to, e.g. a GitHub issue or a Jira ticket. Optional. Added as a row in the table.", onInput: (v) => set({ issueDraft: v }) });
   (issue.querySelector("input") as HTMLInputElement).onkeydown = (e) => e.key === "Enter" && (e.preventDefault(), addIssue());
   if (f.issues.length)
     issue.append(
@@ -1017,9 +1023,9 @@ function vDocForm() {
       heading(1, isNew ? "New doc" : "Edit details"),
       h("p", { class: "help" }, isNew ? "Name it and describe it. Everything else is optional." : "Change the details of this doc or add new ones."),
       title,
-      areaField("f-desc", "Description", f.description, "What is this doc about? Who is it for? What is out of scope?", (v) => (f.description = v)),
+      areaField("f-desc", "Description", f.description, "e.g. The new payment form in checkout, for the web team. Saved cards are out of scope.", (v) => (f.description = v), "What is this doc about? Who is it for? What is out of scope?"),
       issue,
-      isNew ? startFrom(f) : null,
+      isNew && SHOW_START_FROM ? startFrom(f) : null,
       info,
     ),
     h(
@@ -1039,6 +1045,9 @@ function vDocForm() {
   };
   return view;
 }
+
+/** Hidden for now (round 2, 2.5): New doc always builds the Standard frame. Set true to bring the dropdown back. */
+const SHOW_START_FROM = false;
 
 /** Start from: select button + listbox (HANDOFF-04 §3, screen 47). */
 function startFrom(f: DocForm): HTMLElement {
@@ -1119,13 +1128,13 @@ function vCompanion() {
 }
 
 function flowCard() {
-  const ok = S.counts.frames >= 2; // Q-F1: more than two chain in selection order
+  const ok = S.counts.objects >= 2; // Q-F1: more than two chain in selection order
   return collapsibleCard({
     id: "flow",
     title: "Flow",
     open: isOpen("flow"),
     onToggle: () => toggleOpen("flow"),
-    description: "Connect screens with arrows to show the flow. Select two frames and press Connect, or turn on Auto connect.",
+    description: "Select two or more objects in the order of the flow. Spud draws an arrow from each one to the next.",
     content: [
       switchCtl({
         id: "auto-connect",
@@ -1138,7 +1147,18 @@ function flowCard() {
           render();
         },
       }),
-      secondaryBtn("Connect", { id: "connect-btn", disabled: !ok, title: ok ? undefined : "Select two frames", onClick: () => ((S.flowNote = ""), send({ type: "connect" })) }),
+      colorPicker({
+        id: "flow-color",
+        selected: S.prefs.flowColor,
+        onSelect: (c) => {
+          S.prefs = { ...S.prefs, flowColor: c };
+          send({ type: "savePrefs", prefs: S.prefs });
+          render();
+        },
+      }),
+      secondaryBtn("Connect", { id: "connect-btn", disabled: !ok, title: ok ? undefined : "Select two or more objects", onClick: () => ((S.flowNote = ""), send({ type: "connect" })) }),
+      // test (round 2, Q9): not designed yet; remove or redesign before release
+      secondaryBtn("Export flow as image (test)", { id: "flow-export", disabled: S.counts.objects < 1, title: S.counts.objects < 1 ? "Select a connected object" : undefined, onClick: () => send({ type: "exportFlow" }) }),
       S.flowNote
         ? banner({ kind: "info", title: "Already connected", body: S.flowNote, dismiss: "dismiss" }, () => {
             S.flowNote = "";
@@ -1154,6 +1174,12 @@ function annotate(text: string, title = "") {
   send({ type: "annotate", title, text, color: S.ann.color });
 }
 
+function clearAnnHint() {
+  if (!S.annHint) return;
+  S.annHint = "";
+  document.getElementById("ann-hint")?.remove(); // no re-render while typing
+}
+
 function annotationCard() {
   const ok = S.counts.objects > 0; // Q-A1: the selection is the only requirement
   return collapsibleCard({
@@ -1163,12 +1189,13 @@ function annotationCard() {
     onToggle: () => toggleOpen("annotation"),
     description: "Select an object, it gets an outline with a numbered tab, and the annotation appears beside it. Numbers count up on their own.",
     content: [
-      field({ id: "ann-title", label: "Title", value: S.ann.title, placeholder: "What's the topic?", onInput: (v) => (S.ann.title = v) }),
+      field({ id: "ann-title", label: "Title", optional: true, value: S.ann.title, placeholder: "e.g. Error state", help: "What's the topic?", onInput: (v) => ((S.ann.title = v), clearAnnHint()) }),
       h(
         "div",
         { class: "field" },
-        h("label", { for: "ann-text" }, "Text"),
-        textArea({ id: "ann-text", value: S.ann.text, placeholder: "What do you want to annotate?", height: 84, onInput: (v) => (S.ann.text = v) }),
+        h("label", { for: "ann-text" }, "Text", h("span", { class: "opt" }, "(optional)")),
+        textArea({ id: "ann-text", value: S.ann.text, placeholder: "e.g. Shows when the card number is invalid.", height: 84, describedBy: "ann-text-help", onInput: (v) => ((S.ann.text = v), clearAnnHint()) }),
+        h("div", { class: "help", id: "ann-text-help" }, "What do you want to annotate?"),
       ),
       colorPicker({ id: "ann-color", selected: S.ann.color, onSelect: (c) => ((S.ann.color = c), render()) }),
       secondaryBtn("Create annotation", {
@@ -1176,10 +1203,16 @@ function annotationCard() {
         disabled: !ok,
         title: ok ? undefined : "Select an object",
         onClick: () => {
+          if (!S.ann.title.trim() && !S.ann.text.trim()) {
+            S.annHint = "Add a title or a note.";
+            render();
+            return announce(S.annHint);
+          }
           S.annPending = true;
           annotate(S.ann.text, S.ann.title);
         },
       }),
+      S.annHint ? h("div", { class: "field-error", id: "ann-hint" }, icon("error", 14, 2), S.annHint) : null,
     ],
   });
 }
@@ -1198,14 +1231,16 @@ function quickNoteCard() {
         id: "note-draft",
         label: "Quick note",
         value: S.noteDraft,
-        placeholder: "What do you want to remember?",
+        placeholder: "e.g. Ask dev about the loading state",
         height: 72,
+        describedBy: "note-draft-help",
         onInput: (v) => {
           S.noteDraft = v;
           setDisabled(save, empty());
           save.title = empty() ? "Write a note first" : "";
         },
       }),
+      h("div", { class: "help", id: "note-draft-help" }, "What do you want to remember?"),
       save,
     ],
   });
@@ -1383,12 +1418,13 @@ function fileSection(): Node {
     { class: "section", "aria-labelledby": "sec-file" },
     sectionHeading("This file", "sec-file"),
     h("p", { class: "lead section-lead" }, "Saved in the Figma file. Changes apply to everyone who opens it."),
-    field({ id: "s-link", label: "Repository link", required: true, value: S.set.link, error: S.set.linkError, after: savedMark("s-link"), onInput: (v) => (S.set.link = v), onCommit: commitLink }),
+    field({ id: "s-link", label: "Repository link", required: true, value: S.set.link, placeholder: "https://github.com/your-name/design-docs", error: S.set.linkError, after: savedMark("s-link"), onInput: (v) => (S.set.link = v), onCommit: commitLink }),
     field({
       id: "s-branch",
       label: "Branch",
       optional: true,
       value: S.set.branch,
+      placeholder: "design-docs",
       help: "Empty saves to the repository’s default branch.",
       after: savedMark("s-branch"),
       onInput: (v) => (S.set.branch = v),
@@ -1400,6 +1436,7 @@ function fileSection(): Node {
       label: "Folder",
       optional: true,
       value: S.set.folder,
+      placeholder: "docs",
       help: "Empty saves straight into the repository, without a folder.",
       after: savedMark("s-folder"),
       onInput: (v) => (S.set.folder = v),
@@ -1549,7 +1586,7 @@ function advancedSection(): Node {
   if (S.ovOpen) {
     const save = primaryBtn("Save overrides", { id: "ov-save", md: true, disabled: !ovDirty(), onClick: saveOverrides });
     const changed = (k: "repo" | "branch" | "folder") => (v: string) => ((S.ov[k] = v), setDisabled(save, !ovDirty()));
-    const fromFile = (v: string) => `${v} (from file)`;
+    const fromFile = (v: string) => `Empty uses the file setting: ${v}.`;
     panel.push(
       h(
         "div",
@@ -1559,9 +1596,9 @@ function advancedSection(): Node {
           { class: "lead" },
           "Overrides replace the file settings for you only. You save to your own repository, branch or folder, and your team keeps saving to the file settings. Leave a field empty to use the file setting.",
         ),
-        field({ id: "ov-repo", label: "Repository link", optional: true, value: S.ov.repo, error: S.ovError, placeholder: fromFile(`${S.file.owner}/${S.file.repo}`), onInput: changed("repo") }),
-        field({ id: "ov-branch", label: "Branch", optional: true, value: S.ov.branch, placeholder: fromFile(S.file.branch || S.defaultBranch || "default branch"), onInput: changed("branch") }),
-        field({ id: "ov-folder", label: "Folder", optional: true, value: S.ov.folder, placeholder: fromFile(S.file.docsFolder || "repository root"), onInput: changed("folder") }),
+        field({ id: "ov-repo", label: "Repository link", optional: true, value: S.ov.repo, error: S.ovError, placeholder: "https://github.com/your-name/my-docs", help: fromFile(`${S.file.owner}/${S.file.repo}`), onInput: changed("repo") }),
+        field({ id: "ov-branch", label: "Branch", optional: true, value: S.ov.branch, placeholder: "design-docs", help: fromFile(S.file.branch || S.defaultBranch || "default branch"), onInput: changed("branch") }),
+        field({ id: "ov-folder", label: "Folder", optional: true, value: S.ov.folder, placeholder: "docs", help: fromFile(S.file.docsFolder || "repository root"), onInput: changed("folder") }),
         h("div", { class: "token-row" }, h("span", {}, savedMark("ov-save")), save),
       ),
     );
@@ -1799,9 +1836,15 @@ async function doSync(): Promise<void> {
     const skipped = outcome.diff.docs.filter((d) => d.status === "conflict").length;
     const skippedNote = skipped ? ` ${plural(skipped, "doc")} with GitHub edits ${skipped === 1 ? "was" : "were"} skipped.` : "";
     if (outcome.kind === "committed") {
-      const docsDone = outcome.diff.docs.filter((d) => d.status === "new" || d.status === "changed").length;
+      const done = outcome.diff.docs.filter((d) => d.status === "new" || d.status === "changed");
+      const docsDone = done.length;
       const title = docsDone ? `${plural(docsDone, "doc")} synced` : `${plural(outcome.diff.counts.removed, "file")} removed`;
-      S.notice = { kind: "success", title, body: `Saved to ${syncBranch()} just now.${skippedNote}`, link: { label: "View on GitHub", href: outcome.commit.url } };
+      // One doc: its file. Several (or only removals): the docs folder.
+      const onePath = docsDone === 1 ? S.built.find((b) => b.docId === done[0].docId)?.path : undefined;
+      const base = `https://github.com/${eff().owner}/${eff().repo}`;
+      const enc = (p: string) => p.split("/").map(encodeURIComponent).join("/");
+      const href = onePath ? `${base}/blob/${enc(syncBranch())}/${enc(onePath)}` : `${base}/tree/${enc(syncBranch())}${folder ? "/" + enc(folder) : ""}`;
+      S.notice = { kind: "success", title, body: `Saved to ${syncBranch()} just now.${skippedNote}`, link: { label: "View on GitHub", href } };
       S.overwrite.clear();
     } else if (outcome.kind === "up-to-date") {
       S.notice = { kind: "success", title: "Up to date", body: `Nothing to sync. No commit was made.${skippedNote}` };
@@ -1932,6 +1975,19 @@ window.onmessage = (ev: MessageEvent) => {
     case "built":
       void onBuilt(m.docs, m.fileKey);
       return;
+    case "flowImage": {
+      const url = URL.createObjectURL(new Blob([m.bytes as BlobPart], { type: "image/png" }));
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      const a = h("a", { href: url, download: "spud-flow.png" });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      const body = `${plural(m.count, "object")} in one image${m.scale < 1 ? `, scaled to ${Math.round(m.scale * 100)} % to stay under 4096 px` : ""}.`;
+      S.notice = { kind: "success", title: "Flow image downloaded", body };
+      announce("Flow image downloaded");
+      if (S.route === "companion") render();
+      return;
+    }
     case "error":
       S.annPending = false;
       S.notePending = "";

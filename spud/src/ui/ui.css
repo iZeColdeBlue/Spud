@@ -182,7 +182,6 @@ code, .mono { font-family: var(--font-mono); }
 
 /* ---------- home (handoff 02: 20-22) ---------- */
 .list-head { display: flex; justify-content: space-between; align-items: center; }
-.saves-to { flex: none; } /* keeps its size while the list scrolls */
 .doc { gap: var(--space-2); }
 .doc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
 .doc-name { font: 500 13px/20px var(--font-sans); color: var(--text); word-break: break-all; }
@@ -233,8 +232,6 @@ code, .mono { font-family: var(--font-mono); }
 .btn-row.pair.mark-off > .btn:first-child { flex: 1.4; }
 
 /* ---------- New doc / Edit details (handoff 04: 44-48) ---------- */
-.form .area { padding: var(--space-2) var(--space-3); height: 76px; }
-#f-issue { font: 400 12px/18px var(--font-mono); }
 .issue-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .issue-item {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--control-md);

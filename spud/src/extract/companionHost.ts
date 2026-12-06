@@ -1,7 +1,7 @@
 // Companion tab on the canvas (design/handover-03 §4): Flow arrows and numbered annotations, plus the
 // Companion's clientStorage. Touches the `figma` global, like figmaHost.ts; the geometry is in companion/geometry.ts.
 // figma.createConnector() is FigJam-only, so arrows are the plugin's own vectors (HANDOFF-03 §4.1).
-import { ANNOTATION_COLORS, CARD_BODY, FLOW_COLOR, colorByName, type AnnotationColor } from "../companion/colors";
+import { ANNOTATION_COLORS, CARD_BODY, colorByName, type AnnotationColor } from "../companion/colors";
 import { CARD_GAP_X, OUTLINE_GAP, follow, pad2, placeCard, route, type Point, type Rect } from "../companion/geometry";
 import type { Annotation } from "../types";
 import { annotationColumnFor, roleOf } from "./docHost";
@@ -28,11 +28,11 @@ const K = {
 } as const;
 const STORE = { prefs: "fds.companion", notes: (fileId: string) => `fds.notes:${fileId}` } as const;
 const FRAME_LIKE = ["FRAME", "COMPONENT", "COMPONENT_SET", "INSTANCE"];
-const SCREEN_TYPES = [...FRAME_LIKE, "SECTION"];
 const GEOMETRY: string[] = ["x", "y", "width", "height", "relativeTransform", "parent"];
 const CARD_W = 400;
 
 let autoConnect = false;
+let flowColor = DEFAULT_COMPANION_PREFS.flowColor;
 /** selected node ids in the order they were selected (figma.currentPage.selection has no reliable order) */
 let order: string[] = [];
 
@@ -40,19 +40,20 @@ function isOurs(n: BaseNode): boolean {
   for (let p: BaseNode | null = n; p && p.type !== "PAGE"; p = p.parent) if ("getPluginData" in p && p.getPluginData(K.kind)) return true;
   return false;
 }
-const isScreen = (n: SceneNode) => SCREEN_TYPES.includes(n.type);
 const pick = (): SceneNode[] => figma.currentPage.selection.filter((n) => !isOurs(n));
 
 // ---------- storage (per user) ----------
 export async function loadCompanion(fileId: string): Promise<{ prefs: CompanionPrefs; notes: QuickNote[] }> {
   const prefs: CompanionPrefs = { ...DEFAULT_COMPANION_PREFS, ...(((await figma.clientStorage.getAsync(STORE.prefs)) as Partial<CompanionPrefs>) ?? {}) };
   autoConnect = prefs.autoConnect;
+  flowColor = prefs.flowColor;
   const notes = await figma.clientStorage.getAsync(STORE.notes(fileId));
   return { prefs, notes: Array.isArray(notes) ? notes : [] };
 }
 export async function savePrefs(p: CompanionPrefs): Promise<void> {
   autoConnect = p.autoConnect;
-  await figma.clientStorage.setAsync(STORE.prefs, { autoConnect: p.autoConnect, closed: p.closed });
+  flowColor = p.flowColor;
+  await figma.clientStorage.setAsync(STORE.prefs, { autoConnect: p.autoConnect, flowColor: p.flowColor, closed: p.closed });
 }
 export async function saveNotes(fileId: string, notes: QuickNote[]): Promise<void> {
   await figma.clientStorage.setAsync(STORE.notes(fileId), notes.map(({ id, text, createdAt, annotated }) => ({ id, text, createdAt, annotated: !!annotated })));
@@ -61,11 +62,11 @@ export async function saveNotes(fileId: string, notes: QuickNote[]): Promise<voi
 // ---------- selection ----------
 export function counts(): SelectionCounts {
   const sel = pick();
-  return { objects: sel.length, frames: sel.filter(isScreen).length };
+  return { objects: sel.length };
 }
 
 /**
- * Keep the selection order and, with Auto connect on, connect the last frame to a shift-clicked one.
+ * Keep the selection order and, with Auto connect on, connect the last object to a shift-clicked one.
  * Returns an announcement when an arrow was drawn or skipped.
  */
 export async function trackSelection(): Promise<{ text: string; note?: boolean } | null> {
@@ -79,7 +80,6 @@ export async function trackSelection(): Promise<{ text: string; note?: boolean }
   if (!autoConnect || !pureAdd) return null;
   const a = sel.find((n) => n.id === last)!;
   const b = sel.find((n) => n.id === added[0])!;
-  if (!isScreen(a) || !isScreen(b)) return null;
   return (await connectPair(a, b)) ? { text: `Arrow added: ${a.name} → ${b.name}` } : { text: `${a.name} → ${b.name} already has an arrow.`, note: true };
 }
 
@@ -87,19 +87,19 @@ export async function trackSelection(): Promise<{ text: string; note?: boolean }
 export async function connectSelection(): Promise<{ text: string; note?: boolean }> {
   const sel = pick();
   for (const n of sel) if (!order.includes(n.id)) order.push(n.id);
-  const frames = order.map((id) => sel.find((n) => n.id === id)).filter((n): n is SceneNode => !!n && isScreen(n));
-  if (frames.length < 2) throw new Error("Select two frames.");
+  const objs = order.map((id) => sel.find((n) => n.id === id)).filter((n): n is SceneNode => !!n);
+  if (objs.length < 2) throw new Error("Select two or more objects.");
   let made = 0;
   const skipped: string[] = [];
-  for (let i = 1; i < frames.length; i++) {
-    if (await connectPair(frames[i - 1], frames[i])) made++;
-    else skipped.push(`${frames[i - 1].name} → ${frames[i].name}`);
+  for (let i = 1; i < objs.length; i++) {
+    if (await connectPair(objs[i - 1], objs[i])) made++;
+    else skipped.push(`${objs[i - 1].name} → ${objs[i].name}`);
   }
   if (skipped.length) return { text: `${made ? `${made === 1 ? "1 arrow" : `${made} arrows`} added. ` : ""}Already connected, skipped: ${skipped.join(", ")}.`, note: true };
-  return { text: made === 1 ? `Arrow added: ${frames[0].name} → ${frames[1].name}` : `${made} arrows added` };
+  return { text: made === 1 ? `Arrow added: ${objs[0].name} → ${objs[1].name}` : `${made} arrows added` };
 }
 
-/** false = these two frames are already connected (either way round, Q-F2) */
+/** false = these two objects are already connected (either way round, Q-F2) */
 async function connectPair(a: SceneNode, b: SceneNode): Promise<boolean> {
   const exists = figma.currentPage
     .findAllWithCriteria({ types: ["VECTOR"], pluginData: { keys: [K.from] } })
@@ -110,7 +110,7 @@ async function connectPair(a: SceneNode, b: SceneNode): Promise<boolean> {
   v.setPluginData(K.kind, "flow");
   v.setPluginData(K.from, a.id);
   v.setPluginData(K.to, b.id);
-  v.strokes = solid(FLOW_COLOR);
+  v.strokes = solid(colorByName(flowColor).hex);
   v.strokeWeight = 2;
   v.strokeJoin = "ROUND";
   figma.currentPage.appendChild(v);
@@ -213,11 +213,11 @@ function buildAnnotation(target: SceneNode, comps: Comps, d: { title: string; te
   return card;
 }
 
-/** Title shows only when given; an empty note hides the body (a visibility override, not a property). */
+/** Title shows only when given. The text layer always stays visible, empty when there is no note, so text can be typed in later. */
 function fillCard(card: InstanceNode, title: string, text: string): void {
-  setProps(card, { Title: title || " ", "Show title": !!title, Text: text || " " });
+  setProps(card, { Title: title || " ", "Show title": !!title, Text: text });
   const body = card.findOne((n) => n.name === "Body");
-  if (body && body.visible !== !!text) body.visible = !!text;
+  if (body && !body.visible) body.visible = true;
 }
 
 function tagAnnotation(n: SceneNode, kind: "outline" | "card", id: string, target: SceneNode, created: number): void {
@@ -650,6 +650,57 @@ export async function exportWithOutlines(n: SceneNode, settings: ExportSettingsI
     return await g.exportAsync(settings);
   } finally {
     for (const c of copies) if (!c.removed) c.remove(); // the emptied group goes with them
+  }
+}
+
+/** Longest side of the flow image; larger flows are scaled down to fit. */
+const FLOW_MAX_PX = 4096;
+
+/**
+ * Test (round 2, Q9): the selected objects, everything connected to them by flow arrows (transitively) and those
+ * arrows, as one PNG. Exported from a temporary group of copies, like exportWithOutlines; the canvas is untouched.
+ */
+export async function exportFlowImage(): Promise<{ bytes: Uint8Array; scale: number; count: number }> {
+  const page = figma.currentPage;
+  const sel = pick();
+  if (!sel.length) throw new Error("Select a connected object first.");
+  const arrows = page.findAllWithCriteria({ types: ["VECTOR"], pluginData: { keys: [K.from] } });
+  const ids = new Set(sel.map((n) => n.id));
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const v of arrows) {
+      const [a, b] = [v.getPluginData(K.from), v.getPluginData(K.to)];
+      if (ids.has(a) !== ids.has(b)) ((grew = true), ids.add(a), ids.add(b));
+    }
+  }
+  const nodes: SceneNode[] = [];
+  for (const id of ids) {
+    const n = await live(id);
+    if (n) nodes.push(n);
+  }
+  const used = arrows.filter((v) => ids.has(v.getPluginData(K.from)) && ids.has(v.getPluginData(K.to)));
+  const all = [...nodes, ...used];
+  const box = all.map(abs).reduce((r, b) => {
+    const x = Math.min(r.x, b.x), y = Math.min(r.y, b.y);
+    return { x, y, width: Math.max(r.x + r.width, b.x + b.width) - x, height: Math.max(r.y + r.height, b.y + b.height) - y };
+  });
+  const scale = Math.min(1, FLOW_MAX_PX / Math.max(box.width, box.height));
+  const copies: SceneNode[] = [];
+  try {
+    for (const src of all) {
+      const c = src.clone();
+      page.appendChild(c);
+      for (const k of [K.ann, K.from, "fds.docId"]) c.setPluginData(k, ""); // not taken for an annotation, arrow or doc
+      moveAbs(c, absPos(src).x, absPos(src).y);
+      copies.push(c);
+    }
+    const g = figma.group(copies, page);
+    g.name = "Spud flow export (temporary)";
+    g.setPluginData(K.kind, "export");
+    const bytes = await g.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } });
+    return { bytes, scale, count: nodes.length };
+  } finally {
+    for (const c of copies) if (!c.removed) c.remove();
   }
 }
 

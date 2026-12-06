@@ -126,6 +126,9 @@ async function handle(m: UIToMain): Promise<void> {
     case "annotate":
       host.post({ type: "announce", text: await companion.createAnnotations(m) });
       return;
+    case "exportFlow":
+      host.post({ type: "flowImage", ...(await companion.exportFlowImage()) });
+      return;
   }
 }
 

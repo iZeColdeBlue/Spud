@@ -222,6 +222,8 @@ export async function buildDocFrame(d: NewDoc): Promise<FrameNode> {
   }
 
   append(doc, tag(text(f.mono, 40, d.title.trim(), "Title"), "title"));
+  // "_" names are skipped by the export (isSkipped), so these hints stay on the canvas only.
+  append(doc, text(f.regular, 14, "This is your document. Change, move, add or delete anything. Spud will still export it.", "_Edit hint", C.muted));
   if (d.description.trim()) append(doc, body(f, d.description, "description"));
 
   const standard = d.layout === "standard";
@@ -265,6 +267,7 @@ function tableSection(f: Fonts, issues: string[], prototype: boolean): FrameNode
   row("Link", "URL", "", "header", true);
   for (const i of issues.length ? issues : [""]) row("Issue", i, PH.issue, "issue-row");
   if (prototype) row("Prototype", "", PH.prototype);
+  append(sec, text(f.regular, 14, "Link to the task this design belongs to, e.g. a GitHub issue or a Jira ticket. Optional.", "_Issue hint", C.muted));
   return sec;
 }
 
