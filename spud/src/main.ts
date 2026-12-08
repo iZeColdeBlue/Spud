@@ -20,17 +20,19 @@ async function refreshDocs(): Promise<void> {
 }
 
 function postSelection(): void {
-  host.post({ type: "selection", selection: host.selection(), counts: companion.counts() });
+  host.post({ type: "selection", selection: host.selection() });
 }
 
+const postReply = (r: companion.Reply | null) => {
+  if (r?.text) host.post({ type: "announce", ...r, text: r.text });
+  if (r?.docs) refreshDocs().catch(postError); // counts on the doc cards
+};
+companion.onState((state) => host.post({ type: "companion", state }));
 const postError = (e: unknown) => host.post({ type: "error", message: e instanceof Error ? e.message : String(e) });
 
 host.onSelectionChange(() => {
   postSelection();
-  companion
-    .trackSelection()
-    .then((r) => r && host.post({ type: "announce", ...r }))
-    .catch(postError);
+  companion.selectionChanged().then(postReply, postError);
 });
 
 async function buildAll(folder: string): Promise<{ docs: BuiltPayload[]; fileKey?: string }> {
@@ -61,9 +63,14 @@ async function handle(m: UIToMain): Promise<void> {
     case "init": {
       // Config first, so the first screen shows without waiting for every page to load (listDocs).
       host.post({ type: "config", ...(await host.loadConfig()) });
-      host.post({ type: "companion", ...(await companion.loadCompanion(host.fileId())) });
+      await companion.load(host.fileId());
+      await companion.publish();
       await refreshDocs(); // loads all pages, which documentchange needs
-      if (!started) ((started = true), companion.start(postError), watchHints(postError));
+      if (!started) {
+        started = true;
+        watchHints(postError);
+        companion.start(postError, postReply).catch(postError);
+      }
       postSelection();
       if (docs.length && (await host.migrateLegacyFile())) host.post({ type: "config", ...(await host.loadConfig()) });
       return;
@@ -87,15 +94,19 @@ async function handle(m: UIToMain): Promise<void> {
     }
     case "newDoc": {
       await refreshDocs();
-      await host.newDoc(m.doc, docs.map((d) => d.relPath));
+      const docId = await host.newDoc(m.doc, docs.map((d) => d.relPath));
+      // the doc exists either way, so its card has to show up even when adding fails
+      const added = m.doc.add.length ? companion.run({ type: "addToDoc", docId, ids: m.doc.add }) : null;
+      await added?.catch(() => {});
       await refreshDocs();
       postSelection();
       host.post({ type: "announce", text: "Doc created" });
+      if (added) postReply(await added);
       return;
     }
     case "saveDetails": {
       await refreshDocs();
-      await host.saveDetails(m.docId, m.title, m.details, docs.filter((d) => d.docId !== m.docId).map((d) => d.relPath));
+      await host.saveDetails(m.docId, m.title, m.details, m.removed, docs.filter((d) => d.docId !== m.docId).map((d) => d.relPath));
       await refreshDocs();
       host.post({ type: "announce", text: "Details saved" });
       return;
@@ -114,20 +125,8 @@ async function handle(m: UIToMain): Promise<void> {
       host.post({ type: "built", ...(await buildAll(m.docsFolder)) });
       return;
     }
-    case "savePrefs":
-      await companion.savePrefs(m.prefs);
-      return;
-    case "saveNotes":
-      await companion.saveNotes(host.fileId(), m.notes);
-      return;
-    case "connect":
-      host.post({ type: "announce", ...(await companion.connectSelection()) });
-      return;
-    case "annotate":
-      host.post({ type: "announce", text: await companion.createAnnotations(m) });
-      return;
-    case "exportFlow":
-      host.post({ type: "flowImage", ...(await companion.exportFlowImage()) });
+    case "companion":
+      postReply(await companion.run(m.cmd));
       return;
   }
 }

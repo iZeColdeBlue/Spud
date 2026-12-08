@@ -1,7 +1,7 @@
 // Thin, JSON-serialisable node interface (blueprint §8). The Figma adapter
 // (figmaHost.ts) snapshots real SceneNodes into this shape; tests build it by hand.
 
-import type { Annotation } from "../types";
+import type { Annotation, SectionType } from "../types";
 import type { DocDetails } from "../messages";
 
 export interface TextSegmentLike {
@@ -36,8 +36,10 @@ export interface NodeLike {
   /** Root only: Companion annotations whose object lies inside this node, in number order. */
   annotations?: Annotation[];
   /** Doc builder tags (HANDOFF-04 §6.3): section type, layer role, original placeholder text. */
-  section?: "table" | "screen" | "text";
+  section?: SectionType;
   role?: string;
+  /** a note card inside a Notes section */
+  note?: { title: string; text: string };
   placeholder?: string;
   /** Root only: details of a Mark-as-doc doc (`docDetails` plugin data, §7). */
   details?: DocDetails;

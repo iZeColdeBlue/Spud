@@ -4,10 +4,10 @@ import type { NodeLike, TextSegmentLike } from "./nodeLike";
 import { DEFAULT_FILE_CONFIG, DEFAULT_USER_CONFIG, type DocDetails, type DocInfo, type NewDoc, type FileConfig, type MainToUI, type SelectionInfo, type UIToMain, type UserConfig } from "../messages";
 import { slugify, uniqueRelPath } from "../paths";
 import { uuid } from "../uuid";
-import { annotationsIn, exportWithOutlines, isPluginNode } from "./companionHost";
-import { PD as DOC, buildDocFrame, fixSectionIds, insideDoc, isBuilt, readDetails, roleOf, sectionOf, syncHints, writeDetails } from "./docHost";
+import { annotationsIn, canAdd, exportWithOutlines, isPluginNode, noteOn } from "./companionHost";
+import { PD as DOC, buildDocFrame, countDoc, findDoc, fixSectionIds, insideDoc, isBuilt, readDetails, roleOf, sectionOf, syncHints, writeDetails } from "./docHost";
 
-const PD = { docId: "fds.docId", relPath: "fds.relPath", nodeId: "fds.nodeId" } as const;
+const PD = { docId: DOC.docId, relPath: "fds.relPath", nodeId: DOC.nodeId } as const;
 /** Storage keys. File config: figma.root plugin data. Token + per-file user state: clientStorage. */
 const KEY = {
   fileConfig: "fds.config",
@@ -112,7 +112,7 @@ export const host = {
         }
         fixSectionIds(n);
         if (n.type === "FRAME") syncHints(n);
-        out.push({ docId, nodeId: n.id, name: n.name, page: pageOf(n), relPath, duplicate, ...readDetails(n) });
+        out.push({ docId, nodeId: n.id, name: n.name, page: pageOf(n), pageId: pageNodeOf(n).id, counts: countDoc(n), relPath, duplicate, ...readDetails(n) });
       }
     }
     return out;
@@ -120,16 +120,16 @@ export const host = {
 
   selection(): SelectionInfo {
     const sel = figma.currentPage.selection;
-    if (sel.length !== 1) return null;
-    const n = sel[0];
-    const docId = "getPluginData" in n ? (n.getPluginData(PD.docId) as string) : "";
+    if (!sel.length) return null;
+    const one = sel.length === 1 ? sel[0] : null;
+    const docId = one?.getPluginData(PD.docId) ?? "";
     return {
-      nodeId: n.id,
-      name: n.name,
-      type: n.type,
-      markable: isDocType(n.type) && !docId && !insideDoc(n, PD.docId),
+      ids: sel.filter(canAdd).map((n) => n.id),
+      pageId: figma.currentPage.id,
+      name: one ? one.name : `${sel.length} objects`,
+      markable: !!one && isDocType(one.type) && !isPluginNode(one) && !docId && !insideDoc(one),
       docId: docId || undefined,
-      inDoc: insideDoc(n, PD.docId) || undefined,
+      inDoc: sel.every(insideDoc) || undefined,
     };
   },
 
@@ -139,23 +139,25 @@ export const host = {
     const n = sel[0];
     if (!isDocType(n.type)) throw new Error("Select a frame (or section / component) to mark as a Doc.");
     if (n.getPluginData(PD.docId)) throw new Error("This frame is already a Doc.");
-    if (insideDoc(n, PD.docId)) throw new Error("This frame is inside a doc.");
+    if (isPluginNode(n)) throw new Error("This was made by the plugin, so it can't be a doc.");
+    if (insideDoc(n)) throw new Error("This frame is inside a doc.");
     return markNode(n, takenRelPaths);
   },
 
   /** New doc (HANDOFF-04 §5.1): build the frame, mark it, select it and zoom to it. */
-  async newDoc(d: NewDoc, takenRelPaths: string[]): Promise<void> {
+  async newDoc(d: NewDoc, takenRelPaths: string[]): Promise<string> {
     const frame = await buildDocFrame(d);
-    markNode(frame, takenRelPaths);
+    const { docId } = markNode(frame, takenRelPaths);
     figma.currentPage.selection = [frame];
     figma.viewport.scrollAndZoomIntoView([frame]);
+    return docId;
   },
 
   /** Edit details → Save (§7). A new title also moves the file on the next sync (Q-D7). */
-  async saveDetails(docId: string, title: string, details: DocDetails, takenRelPaths: string[]): Promise<void> {
-    const n = findDocNode(docId);
+  async saveDetails(docId: string, title: string, details: DocDetails, removed: string[], takenRelPaths: string[]): Promise<void> {
+    const n = findDoc(docId);
     const renamed = (isBuilt(n) ? readDetails(n).title : n.name) !== title;
-    await writeDetails(n as FrameNode, title, details); // a Mark-as-doc doc of any type only gets plugin data
+    await writeDetails(n, title, details, removed); // a Mark-as-doc doc of any type only gets plugin data
     if (renamed) n.setPluginData(PD.relPath, uniqueRelPath(slugify(title) + ".md", takenRelPaths));
   },
 
@@ -168,10 +170,10 @@ export const host = {
   },
 
   async focus(docId: string): Promise<void> {
-    const n = findDocNode(docId);
+    const n = findDoc(docId);
     await figma.setCurrentPageAsync(pageNodeOf(n));
-    figma.currentPage.selection = [n as SceneNode];
-    figma.viewport.scrollAndZoomIntoView([n as SceneNode]);
+    figma.currentPage.selection = [n];
+    figma.viewport.scrollAndZoomIntoView([n]);
   },
 
   async snapshot(nodeId: string): Promise<NodeLike> {
@@ -199,14 +201,6 @@ function markNode(n: SceneNode, takenRelPaths: string[]): { docId: string; relPa
   n.setPluginData(PD.relPath, relPath);
   n.setPluginData(PD.nodeId, n.id);
   return { docId, relPath };
-}
-
-function findDocNode(docId: string): SceneNode {
-  const n = figma.root.findAllWithCriteria({ types: [...DOC_TYPES], pluginData: { keys: [PD.docId] } }).find(
-    (x) => x.getPluginData(PD.docId) === docId,
-  );
-  if (!n) throw new Error("Doc frame not found.");
-  return n;
 }
 
 function pageNodeOf(n: BaseNode): PageNode {
@@ -256,9 +250,12 @@ async function snapshotNode(n: SceneNode, isRoot: boolean, styleNames: Map<strin
     const kids: NodeLike[] = [];
     for (const c of n.children) {
       if (!c.visible || c.name.startsWith("_")) continue; // skipped by rule 5; no need to read them
+      const light: NodeLike = { id: c.id, name: c.name, type: c.type, visible: true, x: c.x, y: c.y, width: c.width, height: c.height, hasVisiblePaint: true };
+      const note = role === "notes" ? noteOn(c) : null;
+      if (note) kids.push({ ...light, note });
       if (isPluginNode(c)) continue; // Companion cards, outlines and arrows: outlines go into the screen's image, cards into the table
-      // A Screen slot is exported whole as one image: its content only needs to exist, not be read.
-      kids.push(role === "slot" ? { id: c.id, name: c.name, type: c.type, visible: true, x: c.x, y: c.y, width: c.width, height: c.height, hasVisiblePaint: true } : await snapshotNode(c, false, styleNames, deep));
+      // A Screen slot is one image, a Flow one per screen: their content only needs to exist, not be read.
+      kids.push(role === "slot" || role === "flow" ? light : await snapshotNode(c, false, styleNames, deep));
     }
     base.children = kids;
   }

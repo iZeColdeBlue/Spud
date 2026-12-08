@@ -5,7 +5,7 @@ import type { Block } from "../src/types";
 
 const meta = { docId: "D", path: "docs/x.md", fileKey: "KEY" };
 const run = (root: ReturnType<typeof frame>) => extractDoc(root, meta);
-const plain = (b: Block) => (b.type === "heading" || b.type === "paragraph" ? b.spans.map((s) => s.text).join("") : b.type === "list" ? b.items.map((i) => i.map((s) => s.text).join("")) : b.type === "image" ? b.alt : b.rows.map((r) => r.join("|")).join("/"));
+const plain = (b: Block) => (b.type === "heading" || b.type === "paragraph" ? b.spans.map((s) => s.text).join("") : b.type === "list" ? b.items.map((i) => i.map((s) => s.text).join("")) : b.type === "image" ? b.alt : b.type === "notes" ? b.notes : b.rows.map((r) => r.join("|")).join("/"));
 
 beforeEach(resetIds);
 

@@ -3,16 +3,22 @@
 // plus the network + sync side: GitHub client, diff, statuses, zip download. No Figma API access here.
 import { zipSync } from "fflate";
 import {
+  DEFAULT_CANVAS_OPTIONS,
   DEFAULT_COMPANION_PREFS,
   DEFAULT_FILE_CONFIG,
   DEFAULT_USER_CONFIG,
   EMPTY_DETAILS,
   type BuiltPayload,
   type DocDetails,
-  type Layout,
+  type InfoItem,
+  type CanvasNote,
+  type CanvasOptions,
+  type CompanionCmd,
   type CompanionPrefs,
-  type QuickNote,
-  type SelectionCounts,
+  type CompanionSel,
+  type CompanionState,
+  type LinkedObject,
+  type NoteDraft,
   type DocInfo,
   type FileConfig,
   type MainToUI,
@@ -20,8 +26,9 @@ import {
   type UIToMain,
   type UserConfig,
 } from "../messages";
+import type { SectionType } from "../types";
 import { normalizeFolder } from "../paths";
-import { uuid } from "../uuid";
+import { nextTitle, type Note } from "../companion/notes";
 import { ANNOTATION_COLORS } from "../companion/colors";
 import { computeDiff, type DiffResult, type DocStatus } from "../sync/diff";
 import { GitHubClient, GitHubError } from "../sync/github";
@@ -29,11 +36,14 @@ import { emptyManifest } from "../sync/manifest";
 import { loadRemoteState, runSync, type RemoteState, type SyncDoc } from "../sync/sync";
 import {
   banner,
+  checkCard,
   code,
   collapsibleCard,
   colorPicker,
   listHeading,
-  noteCard,
+  iconBtn,
+  radioCards,
+  type IconName,
   switchCtl,
   textArea,
   type Tab,
@@ -46,7 +56,6 @@ import {
   heading,
   icon,
   inLink,
-  inlineBtn,
   kv,
   primaryBtn,
   progressHeader,
@@ -70,7 +79,6 @@ import {
   effective,
   errorBanner,
   expiryBanner,
-  maskToken,
   noteTime,
   parseRepoLink,
   repoLink,
@@ -79,8 +87,8 @@ import {
 } from "./logic";
 
 type Route =
-  | "loading" | "splash" | "choice" | "need" | "account" | "repo" | "token" | "connect" | "branch" | "saved"
-  | "home" | "companion" | "settings" | "fileSetUp" | "docForm";
+  | "loading" | "splash" | "choice" | "account" | "repo" | "token" | "connect" | "branch"
+  | "home" | "companion" | "notes" | "settings" | "fileSetUp" | "docForm";
 type TestState = "untested" | "testing" | "ok" | "error";
 
 const S = {
@@ -88,7 +96,7 @@ const S = {
   file: { ...DEFAULT_FILE_CONFIG } as FileConfig,
   user: { ...DEFAULT_USER_CONFIG } as UserConfig,
   /** onboarding / "Change for everyone" draft; Back keeps it */
-  draft: { link: "", token: "", folder: "", branch: "", branchSaved: false, branchGuide: "" },
+  draft: { link: "", token: "", folder: "docs", branch: "", branchSaved: false, branchGuide: "" },
   test: "untested" as TestState,
   testBanners: [] as BannerModel[],
   linkError: "",
@@ -113,7 +121,7 @@ const S = {
   ovOpen: false,
   ov: { repo: "", branch: "", folder: "" },
   ovError: "",
-  // home: expanded cards (memory only) and per-doc errors of the last sync
+  // home: expanded cards, setup: open "How to" cards (memory only) and per-doc errors of the last sync
   expanded: new Set<string>(),
   syncErrors: new Map<string, BannerModel>(),
   syncing: false,
@@ -134,31 +142,42 @@ const S = {
   overwrite: new Set<string>(),
   fileKey: undefined as string | undefined,
   fileId: "",
-  // Companion (handoff 03)
-  prefs: { ...DEFAULT_COMPANION_PREFS } as CompanionPrefs,
-  notes: [] as QuickNote[],
-  noteDraft: "",
-  ann: { title: "", text: "", color: ANNOTATION_COLORS[0].name },
-  /** inline hint after Create with both annotation fields empty */
-  annHint: "",
-  /** the Annotation card's own Create is waiting for main, so its fields clear on success */
-  annPending: false,
-  counts: { objects: 0 } as SelectionCounts,
-  /** the note whose "Add as annotation" is waiting for main */
-  notePending: "",
-  /** Q-F2: "already connected" note under Connect */
-  flowNote: "",
+  // Companion (handoff 05)
+  co: { prefs: DEFAULT_COMPANION_PREFS, options: DEFAULT_CANVAS_OPTIONS, notes: [], canvas: [], sel: { kind: "none" }, picking: null, autoConnect: false } as CompanionState,
+  /** the new note being written; kept while the selection changes */
+  note: { title: "", text: "", colour: ANNOTATION_COLORS[0].name } as NoteDraft,
+  noteError: "",
+  /** a new note is on its way to main */
+  noteBusy: false,
+  /** tabs whose "Nothing selected" banner was closed, until the plugin is opened again */
+  hintDismissed: new Set<Route>(),
+  /** a doc changed on the canvas: check its sync status when the Docs tab shows */
+  docsStale: false,
+  /** fields of the selected note, annotation or (Add a note) frame */
+  edit: { title: "", text: "", number: "" },
+  frameOpen: false,
+  /** what was sent when the frame became an annotation */
+  frameSent: "",
+  linksOpen: true,
+  closedGroups: new Set<string>(),
+  /** deleted private notes: Figma's undo doesn't cover those */
+  undo: [] as Note[],
 };
 let pending: null | "status" | "sync" | "zip" = null;
 
-type FormFields = DocDetails & { title: string; layout: Layout };
+type FormFields = DocDetails & { title: string; sections: SectionType[] };
 type DocForm = FormFields & {
   /** edit: the doc being edited and its fields as loaded (Save is disabled until something changes) */
   docId?: string;
   initial?: string;
+  /** Text sections whose item was removed */
+  removed: string[];
+  /** Add to documentation without a doc: goes into the new one */
+  add: string[];
+  addName: string;
   issueDraft: string;
   infoOpen: boolean;
-  listOpen: boolean;
+  sectionsOpen: boolean;
 };
 let focusHeading = false;
 
@@ -243,7 +262,8 @@ function showLocalNotice() {
     () => {},
   );
 }
-const focusFirstTab = () => document.getElementById("tab-docs")?.focus();
+const focusTab = (t: Tab) => document.getElementById("tab-" + t)?.focus();
+const focusFirstTab = () => focusTab("docs");
 
 // ---------- render ----------
 function render(): void {
@@ -252,11 +272,13 @@ function render(): void {
   const FOCUSABLE = "button, a[href], input";
   const focusIdx = focused && !focusId && app.contains(focused) ? [...app.querySelectorAll(FOCUSABLE)].indexOf(focused) : -1;
   const sel = focused && "selectionStart" in focused ? [focused.selectionStart, focused.selectionEnd] : null;
-  // Auto connect only while its switch is in view: leaving Companion or collapsing Flow turns it off.
-  if (S.prefs.autoConnect && (S.route !== "companion" || !isOpen("flow"))) {
-    S.prefs = { ...S.prefs, autoConnect: false };
-    send({ type: "savePrefs", prefs: S.prefs });
+  // Auto connect and picking only while Companion shows them.
+  if (S.route !== "companion" && (S.co.autoConnect || S.co.picking)) {
+    if (S.co.autoConnect) cmd({ type: "autoConnect", on: false });
+    if (S.co.picking) cancelPick();
+    S.co = { ...S.co, autoConnect: false, picking: null };
   }
+  const typing = document.hasFocus(); // else focus() would pull the keyboard away from the canvas
   const scroll = app.querySelector(".screen-body")?.scrollTop ?? 0;
   const route = app.dataset.route;
   const view = VIEWS[S.route]();
@@ -271,6 +293,7 @@ function render(): void {
     else focusFirstTab();
     return;
   }
+  if (!typing) return;
   if (focusId && !document.activeElement?.closest(".scrim")) {
     const el = document.getElementById(focusId) as HTMLInputElement | null;
     if (el) {
@@ -329,47 +352,44 @@ function vSplash() {
 }
 
 // ---------- 02 storage choice ----------
+const GITHUB_INTRO = "In order to upload your Files you need a free GitHub account. GitHub is a website that stores your files and their history.";
+
 function vChoice() {
   return screen({
     bodyTop: true,
     body: [
       heading(1, "Where should docs go?"),
-      banner({ kind: "info", title: "GitHub only, for now", body: "Other sync options may follow later." }, onBannerAction),
       h(
         "div",
         { class: "card choice" },
-        h("div", { class: "card-head" }, h("span", { class: "card-title" }, icon("cloud", 18, 1.7), h("h2", { class: "title3", style: "margin:0" }, "Save to GitHub")), tag("Recommended", true)),
+        h("h2", { class: "title3", style: "margin:0" }, "Save to GitHub"),
         h("p", { class: "lead" }, "Docs sync to a repository you own, so nothing lives only in this Figma file."),
-        primaryBtn("Set up GitHub sync", { onClick: () => go("need"), iconAfter: "arrow" }),
+        primaryBtn("Set up GitHub sync", { onClick: () => go("account"), iconAfter: "arrow" }),
       ),
       h(
         "div",
         { class: "card choice" },
-        h("span", { class: "card-title" }, icon("download", 18, 1.7), h("h2", { class: "title3", style: "margin:0" }, "Download only")),
-        h("p", { class: "lead" }, "No account needed. Download your docs as .md files whenever you want."),
+        h("h2", { class: "title3", style: "margin:0" }, "Download only"),
+        h("p", { class: "lead" }, "Download your docs as .md files whenever you want."),
         secondaryBtn("Use without GitHub", { onClick: useLocal }),
       ),
+      h("p", { class: "lead", style: "text-align:center" }, GITHUB_INTRO),
     ],
   });
 }
 
-// ---------- 03 what you'll need ----------
-function vNeed() {
-  const item = (n: string, title: string, text?: string) =>
-    h("li", { class: "card need" }, h("span", { class: "need-n", "aria-hidden": "true" }, n), h("div", {}, h("h2", { class: "title3", style: "margin:0" }, title), text && h("p", { class: "lead" }, text)));
-  return screen({
-    bodyTop: true,
-    body: [
-      heading(1, "What you'll need"),
-      h(
-        "ol",
-        { style: "margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:16px" },
-        item("01", "A GitHub account"),
-        item("02", "A repository", "A folder on GitHub that keeps every version of your docs. "),
-        item("03", "An access token", "A password-like key. It lets this plugin write to your repository, and nothing else."),
-      ),
-    ],
-    footer: [footerRow(backBtn(() => go("choice")), primaryBtn("Start with step 1", { onClick: () => go("account") }))],
+/** Setup guide behind a dropdown, closed until the user opens it. */
+function howTo(id: string, title: string, content: HTMLElement[]) {
+  const key = "how-" + id;
+  return collapsibleCard({
+    id: key,
+    title,
+    open: S.expanded.has(key),
+    onToggle: () => {
+      if (!S.expanded.delete(key)) S.expanded.add(key);
+      render();
+    },
+    content,
   });
 }
 
@@ -378,21 +398,23 @@ function vAccount() {
   return screen({
     header: progressHeader(1),
     body: [
-      heading(2, "Create a GitHub account"),
-      h("p", { class: "lead" }, "GitHub is a website that stores your files and their history. A free account is enough."),
-      ghWindow(
-        "github.com/signup",
-        [
-          { label: "Email", value: "you@example.com", badge: 2 },
-          { label: "Username", value: "your-name", ring: true },
-          { label: "Password", value: "••••••••••" },
-        ],
-        { label: "Create account", ring: true },
-      ),
-      steps(["Open github.com/signup", "Enter an email, a password and a username", "Confirm the email GitHub sends you"]),
-      extLink("Open github.com/signup", LINKS.signup),
+      heading(2, "GitHub account"),
+      h("p", { class: "lead" }, GITHUB_INTRO),
+      howTo("account", "How to create an account", [
+        ghWindow(
+          "github.com/signup",
+          [
+            { label: "Email", value: "you@example.com", badge: 2 },
+            { label: "Username", value: "your-name", ring: true },
+            { label: "Password", value: "••••••••••" },
+          ],
+          { label: "Create account", ring: true },
+        ),
+        steps(["Open github.com/signup", "Enter an email, a password and a username", "Confirm the email GitHub sends you"]),
+        extLink("Open github.com/signup", LINKS.signup),
+      ]),
     ],
-    footer: [footerRow(backBtn(() => go("need")), primaryBtn("I have an account", { onClick: () => go("repo") }))],
+    footer: [footerRow(backBtn(() => go("choice")), primaryBtn("I have an account", { onClick: () => go("repo") }))],
   });
 }
 
@@ -402,24 +424,25 @@ function vRepo() {
   return screen({
     header: progressHeader(2),
     body: [
-      heading(2, "Create a repository"),
-      h("p", { class: "lead" }, "A repository, or repo, is a folder on GitHub that keeps every version of your docs. Make it private if the docs are internal."),
-      h("p", { class: "lead" }, "You can use an existing repository or create a new one."),
-      ghWindow(
-        "github.com/new",
-        [
-          { label: "Repository name", value: "design-docs", ring: true, badge: 2 },
-          { label: "Visibility", value: "◉ Private   ○ Public" },
-        ],
-        { label: "Create repository" },
-      ),
-      steps([
-        "On GitHub, click + (Create new) at the top right, next to your profile picture, then New repository",
-        h("span", {}, "Name it, for example ", code("design-docs"), ". As description you can write: Test repository, can be deleted later"),
-        "Set visibility to Private. Leave README, .gitignore and license off, and everything else as it is",
-        "Click Create repository, then copy the page address from your browser",
+      heading(2, "Connect a repository"),
+      h("p", { class: "lead" }, "A repository, or repo, is a folder on GitHub that keeps every version of your docs. You can use an existing repository or create a new one."),
+      howTo("repo", "How to create a repository", [
+        ghWindow(
+          "github.com/new",
+          [
+            { label: "Repository name", value: "design-docs", ring: true },
+            { label: "Visibility", value: "◉ Private   ○ Public" },
+          ],
+          { label: "Create repository" },
+        ),
+        steps([
+          'On GitHub, click the plus (Create new) at the top right, next to your profile picture, then "New repository"',
+          'Name it, for example "design-docs"; add a description, like "A place to store design documentation"',
+          "Set visibility to Private. Flip on the README, you can leave everything else as it is",
+          "Create the repository, and copy the page address from your browser here",
+        ]),
+        extLink("Full guide with screenshots", LINKS.guideRepo),
       ]),
-      extLink("Full guide with screenshots", LINKS.guideRepo),
     ],
     footer: [
       field({ id: "repo-link", label: "Repository link", required: true, value: S.draft.link, placeholder: "https://github.com/your-name/design-docs", onInput: (v) => ((S.draft.link = v), p.update()) }),
@@ -430,36 +453,33 @@ function vRepo() {
 
 // ---------- 06 step 3 token ----------
 function vToken() {
-  const p = guardedPrimary("I added my token", () => [S.draft.token], () => go("connect"));
+  // The link or token may have changed since the last test, so Connect starts untested.
+  const p = guardedPrimary("I added my token", () => [S.draft.token], () => (resetTest(), go("connect")));
   return screen({
     header: progressHeader(3),
     body: [
-      heading(2, "Create an access token"),
-      h("p", { class: "lead" }, "The plugin needs a key to write to your repository. Create a fine-grained token that can only touch that repo."),
-      ghWindow("github.com/settings/personal-access-tokens/new", [
-        { label: "Token name", value: "Figma access token", badge: 2 },
-        { label: "Expiration", value: "7 days", badge: 2 },
-        { label: "Repo access", value: "Only select repositories", ring: true, badge: 3 },
-        { label: "Contents", value: "Read and write", ring: true, badge: 4 },
-      ]),
-      steps(
-        [
-          h(
-            "span",
-            {},
-            "On GitHub, click your profile picture (top right), then Settings. Open ",
-            h("span", { style: "display:inline-flex;vertical-align:-2px" }, icon("key", 14, 1.7)),
-            " Credentials, then Fine-grained personal access tokens, then Generate new token. Confirm it's you if GitHub asks. On a narrow window, open the menu first to see this option.",
-          ),
-          h("span", {}, "Name it, for example ", code("Figma access token"), ", and set an expiration, for example 7 days for a test"),
-          "Repository access: Only select repositories, then pick the repository you created",
-          "Permissions: click Add permission (top right), search Contents, add it, then set its access to Read and write",
-          "Click Generate token, confirm in the pop-up, and copy the token. GitHub shows it only once.",
-        ],
-        true,
-      ),
-      extLink("Full guide with screenshots", LINKS.guideToken),
+      heading(2, "Add an access token"),
+      h("p", { class: "lead" }, "The plugin needs a key to write to your repository, a fine-grained access token. This grants the plugin access to your repository."),
       h("p", { class: "small-muted" }, "Your access token stays on this computer. It is never saved in the Figma file."),
+      howTo("token", "How to create an access token", [
+        ghWindow("github.com/settings/personal-access-tokens/new", [
+          { label: "Token name", value: "Figma access token", badge: 1 },
+          { label: "Expiration", value: "7 days", badge: 2 },
+          { label: "Repo access", value: "Only select repositories", ring: true, badge: 3 },
+          { label: "Contents", value: "Read and write", ring: true, badge: 4 },
+        ]),
+        steps(
+          [
+            'On GitHub, click your profile picture (top right), then Settings. In the Menu open "Credentials", then "Fine-grained personal access tokens". Click Generate new token.',
+            h("span", {}, 'Name it, for example "', code("Figma access token"), '", and set an expiration time. (This determines how long the token will be active)'),
+            'In "Repository access" select "Only select repositories", then pick the repository you created in the dropdown',
+            'Edit the Permissions: click "Add permission" or the + icon, search for "Contents", add it, then set its access to Read and write',
+            "Click Generate token, confirm in the pop-up, and copy the token. GitHub shows it only once!",
+          ],
+          true,
+        ),
+        extLink("Full guide with screenshots", LINKS.guideToken),
+      ]),
     ],
     footer: [
       field({ id: "token", label: "Fine-grained token", type: "password", required: true, value: S.draft.token, placeholder: "github_pat_…", onInput: (v) => ((S.draft.token = v), p.update()) }),
@@ -521,11 +541,17 @@ async function testConnection(): Promise<boolean> {
 }
 
 async function continueFromConnect() {
-  if (S.test !== "ok" && !(await testConnection())) return;
+  if (S.test !== "ok") {
+    if (!(await testConnection())) return;
+    // Leave "Connected" up long enough to read; a second click skips the wait.
+    await new Promise((r) => setTimeout(r, 1500));
+    if (S.route !== "connect" || (S.test as TestState) !== "ok") return;
+  }
   const parsed = parseRepoLink(S.draft.link)!;
   saveFile({ mode: "github", owner: parsed.owner, repo: parsed.repo, branch: S.draft.branch.trim(), docsFolder: normalizeFolder(S.draft.folder) || "docs" });
   saveUser({ token: S.draft.token.trim(), tokenExpires: S.tokenExpires?.toISOString() ?? "" });
-  go("saved");
+  go("home");
+  startBuild("status");
 }
 
 function openBranchGuide() {
@@ -535,7 +561,7 @@ function openBranchGuide() {
 
 function vConnect() {
   const testing = S.test === "testing";
-  const cont = guardedPrimary("Continue", () => [S.draft.link, S.draft.token], continueFromConnect, { busy: testing });
+  const cont = guardedPrimary(testing ? "Testing…" : "Test connection & continue", () => [S.draft.link, S.draft.token], continueFromConnect, { busy: testing });
   const changed = (k: "link" | "token" | "folder" | "branch") => (v: string) => {
     S.draft[k] = v;
     cont.update();
@@ -544,8 +570,8 @@ function vConnect() {
   return screen({
     header: progressHeader(4),
     body: [
-      heading(2, "Test your connection"),
-      h("p", { class: "lead" }, "It stays on this computer. It is never saved in the Figma file."),
+      heading(2, "Confirm information"),
+      h("p", { class: "lead" }, "Confirm the information you added, you can still change them later."),
       field({ id: "c-link", label: "Repository link", required: true, value: S.draft.link, placeholder: "https://github.com/your-name/design-docs", error: S.linkError, onInput: changed("link") }),
       field({ id: "c-token", label: "Fine-grained token", type: "password", required: true, value: S.draft.token, placeholder: "github_pat_…", onInput: changed("token") }),
       field({
@@ -554,7 +580,7 @@ function vConnect() {
         optional: true,
         value: S.draft.folder,
         placeholder: "docs",
-        help: "The folder in your repository where all docs are saved, so you can find them later. Leave it empty to use docs.",
+        help: "The folder in your repository where all docs are saved, so you can find them later. Leave it empty to use \"docs\".",
         onInput: changed("folder"),
       }),
       S.draft.branchSaved
@@ -564,7 +590,7 @@ function vConnect() {
             optional: true,
             value: S.draft.branch,
             placeholder: "design-docs",
-            help: h("span", {}, "The branch your docs are saved on. ", inLink("More about branches", openBranchGuide, true)),
+            help: "A parallel copy of your repository, separate from other work.",
             onInput: changed("branch"),
           })
         : h(
@@ -573,14 +599,8 @@ function vConnect() {
             h("span", {}, icon("branch", 16, 1.7), h("span", { class: "row-link-t" }, "Set up a branch"), h("span", { class: "opt", style: "margin:0" }, "(optional)")),
             icon("chevron", 16, 1.7),
           ),
-      h(
-        "div",
-        { class: "test-row" },
-        inlineBtn(testing ? "Testing…" : "Test connection", { id: "c-test", iconBefore: "refresh", busy: testing, onClick: () => void testConnection() }),
-      ),
-      ...S.testBanners.map((b) => banner(b, onBannerAction)),
     ],
-    footer: [footerRow(backBtn(() => go("token")), cont.b)],
+    footer: [...S.testBanners.map((b) => banner(b, onBannerAction)), footerRow(backBtn(() => go("token")), cont.b)],
   });
 }
 
@@ -589,27 +609,25 @@ function vBranch() {
   return screen({
     header: progressHeader(4),
     body: [
-      heading(2, "Create a branch", true),
-      h(
-        "p",
-        { class: "lead" },
-        "A branch is a parallel copy of your repository. Docs saved on their own branch stay apart from other work until you merge them. If you work alone, skip this and docs go to the default branch.",
-      ),
-      ghWindow(
-        (({ owner, repo }) => repoLink(owner, repo))(parseRepoLink(S.draft.link) ?? { owner: "your-name", repo: "design-docs" }),
-        [
-          { label: "Branches", value: "⎇ Branches", ring: true, badge: 1 },
-          { label: "New branch", value: "design-docs", ring: true, badge: 2 },
-        ],
-        { label: "Create branch" },
-        "Schematic of the GitHub page: your repository, branch menu",
-      ),
-      steps([
-        h("span", {}, "Open your repository on GitHub and click ", h("span", { style: "display:inline-flex;vertical-align:-2px" }, icon("branch", 14, 1.7)), " Branches at the top, right next to the button that says main"),
-        h("span", {}, "Click New branch, give it a name, for example ", code("design-docs"), ", and create it"),
-        "Type the same name in the field below. Skipping GitHub is fine too: a new name is created on your first sync",
+      heading(2, "Add a branch", true),
+      h("p", { class: "lead" }, "A branch is a parallel copy of your repository. Docs saved on their own branch stay apart from other work until you merge them."),
+      howTo("branch", "How to create a branch", [
+        ghWindow(
+          (({ owner, repo }) => repoLink(owner, repo))(parseRepoLink(S.draft.link) ?? { owner: "your-name", repo: "design-docs" }),
+          [
+            { label: "Branches", value: "⎇ Branches", ring: true, badge: 1 },
+            { label: "New branch", value: "design-docs", ring: true, badge: 2 },
+          ],
+          { label: "Create branch" },
+          "Schematic of the GitHub page: your repository, branch menu",
+        ),
+        steps([
+          'Open your repository on GitHub and click "Branches" at the top, right next to the button that says "main"',
+          h("span", {}, 'Click New branch, give it a name, for example "', code("design-docs"), '", and create it'),
+          "Add the same name in the field below.",
+        ]),
+        extLink("Full guide with screenshots", LINKS.guideBranch),
       ]),
-      extLink("Full guide with screenshots", LINKS.guideBranch),
     ],
     footer: [
       field({
@@ -617,7 +635,6 @@ function vBranch() {
         label: "Branch name",
         value: S.draft.branchGuide,
         placeholder: "design-docs",
-        help: "Leave it empty to save to the default branch.",
         onInput: (v) => (S.draft.branchGuide = v),
       }),
       footerRow(
@@ -636,56 +653,13 @@ function vBranch() {
   });
 }
 
-// ---------- 12 how it is saved ----------
-function vSaved() {
-  return screen({
-    bodyTop: true,
-    body: [
-      heading(1, "How it is saved"),
-      h(
-        "div",
-        { class: "card" },
-        h("div", { class: "card-head" }, h("span", { class: "card-title" }, icon("doc", 16, 1.7), h("h2", { class: "title3", style: "margin:0" }, "In this file")), tag("Shared")),
-        kv("Repository", `${S.file.owner}/${S.file.repo}`),
-        kv("Branch", S.file.branch || S.defaultBranch || "default"),
-        kv("folder", S.file.docsFolder + "/"),
-        h("p", { class: "lead" }, "Everyone who opens this file saves to the same repository."),
-      ),
-      h(
-        "div",
-        { class: "card" },
-        h("div", { class: "card-head" }, h("span", { class: "card-title" }, icon("lock", 16, 1.7), h("h2", { class: "title3", style: "margin:0" }, "On this computer")), tag("Only you")),
-        kv("Access token", maskToken(S.user.token)),
-        h("p", { class: "lead" }, "Never saved in the file. Teammates add their own token."),
-      ),
-      banner({ kind: "info", title: "Nothing is final", body: "Change any of this later in Settings.", link: { label: "Open Settings", action: "openSettings" } }, (a) => {
-        if (a === "openSettings") {
-          openSettings();
-          startBuild("status");
-        }
-      }),
-    ],
-    footer: [
-      footerRow(
-        backBtn(() => go("connect")),
-        primaryBtn("Done", {
-          onClick: () => {
-            go("home");
-            startBuild("status");
-          },
-        }),
-      ),
-    ],
-  });
-}
-
 // ---------- 20 / 21 / 22 home ----------
 function vHome() {
   const empty = !S.docs.length && !orphans().length;
   return h(
     "div",
     { class: "screen" },
-    tabs("docs", switchTab),
+    tabBar("docs"),
     h("main", { class: "screen-body" }, ...homeBody(empty)),
     h("footer", { class: "screen-footer home" }, ...homeFooter()),
   );
@@ -694,23 +668,82 @@ function vHome() {
 function switchTab(t: Tab) {
   if (t === "settings") resetSettingsDrafts();
   S.form = null; // a tab leaves New doc / Edit details without saving (§5.1)
+  flushFrameNote();
+  S.undo = [];
   S.route = t === "docs" ? "home" : t;
   render();
+  checkStale();
   document.getElementById("tab-" + t)?.focus();
 }
 
 const orphans = () => (S.diff?.orphans ?? []).filter((o) => o.removed.length || o.conflicts.length);
 
-/** Mark as doc follows the canvas selection (HANDOFF-04 §4.2); the reason it is disabled is in the tooltip. */
-function markBtn(): HTMLButtonElement {
+/** Docs changed from the plugin: their status is checked once the Docs tab shows, not after every note. */
+function checkStale() {
+  if (!S.docsStale || S.route !== "home" || S.busy) return;
+  S.docsStale = false;
+  startBuild("status");
+}
+
+const dismissHint = () => (S.hintDismissed.add(S.route), render());
+/** D1 / D2: what is selected and what can be done with it. */
+function docsSelection(): Node | null {
   const sel = S.selection;
-  const why = !sel?.markable ? (sel?.docId ? "This frame is already a doc" : sel?.inDoc ? "This frame is inside a doc" : "Select a frame on the canvas first") : undefined;
-  return secondaryBtn("Mark as doc", { id: "mark-btn", iconBefore: "tag", disabled: !!why, title: why, onClick: () => !S.busy && send({ type: "mark" }) });
+  if (!sel)
+    return S.hintDismissed.has("home")
+      ? null
+      : banner({ kind: "info", title: "Nothing selected on canvas", body: "Select a frame or section on the canvas to add it to documentation or mark it as a doc.", dismiss: "dismiss" }, () => (dismissHint(), focusTab("docs")));
+  const co = S.co.sel;
+  const name = co.kind === "annotation" ? `Annotation ${co.number}` : co.kind === "note" ? co.note.title || "Note" : co.kind === "frame" ? `Frame on ${co.around.name}` : co.kind === "arrow" ? "Flow arrow" : sel.name;
+  const mark = sel.markable ? secondaryBtn("Mark as doc", { id: "mark-btn", iconBefore: "tag", md: true, onClick: () => !S.busy && send({ type: "mark" }) }) : null;
+  const help = sel.docId
+    ? "This is already a doc."
+    : sel.inDoc
+      ? "This is inside a doc."
+      : mark
+        ? "Add copies the frame and its annotations into a doc. Mark as doc turns the frame or section itself into a doc."
+        : sel.ids.length
+          ? co.kind === "note"
+            ? "Add copies the note into a doc."
+            : "Add copies the selection and its annotations into a doc."
+          : "This can't be added to a doc.";
+  return callout(name, null, mark || sel.ids.length ? h("div", { class: "btn-row add-row" }, mark, sel.ids.length ? addBtn(sel, name) : null) : null, h("span", { class: "help" }, help));
+}
+
+const addBtn = (sel: NonNullable<SelectionInfo>, name: string) => secondaryBtn("Add to documentation", { id: "add-btn", iconBefore: "filePlus", md: true, onClick: () => addToDocumentation(sel, name) });
+/** No doc: New doc first (Q-J10). One: straight in. Several: ask (D4). */
+function addToDocumentation({ ids, pageId }: NonNullable<SelectionInfo>, name: string) {
+  const docs = S.docs.filter((d) => !d.duplicate);
+  const add = (docId: string) => cmd({ type: "addToDoc", docId, ids });
+  if (!docs.length) return openForm(undefined, { ids, name });
+  if (docs.length === 1) return add(docs[0].docId);
+  pickDoc(docs, pageId, add);
+}
+function pickDoc(all: DocInfo[], pageId: string, onPick: (docId: string) => void) {
+  const here = (d: DocInfo) => d.pageId === pageId;
+  const docs = [...all.filter(here), ...all.filter((d) => !here(d))];
+  if (!docs.length) return; // the list is behind the canvas
+  let chosen = docs[0].docId;
+  const box = h("div", { class: "pick-doc" });
+  const draw = () =>
+    box.replaceChildren(
+      radioCards({
+        id: "pick",
+        label: "Doc",
+        selected: chosen,
+        options: docs.map((d) => ({ value: d.docId, name: d.title, desc: `${here(d) ? "On this page" : `Page ${d.page}`} · ${plural(d.counts.sections, "section")}` })),
+        onSelect: (v) => ((chosen = v), draw()),
+      }),
+    );
+  draw();
+  dialog({ kind: "info", title: "Add to which doc?", body: box }, [{ label: "Cancel", onClick: () => {} }, { label: "Add to doc", primary: true, onClick: () => onPick(chosen) }]);
+  document.getElementById("pick-" + chosen)?.focus();
 }
 
 function listHead(): HTMLElement {
   const busy = S.refreshing && !!S.busy;
-  return h(
+  const { owner, repo, docsFolder } = eff();
+  const row = h(
     "div",
     { class: "list-head" },
     heading(1, `Docs (${S.docs.length})`),
@@ -725,10 +758,12 @@ function listHead(): HTMLElement {
       ),
     ),
   );
+  if (isLocal()) return row;
+  return h("div", { class: "notes-head" }, row, h("p", { class: "help saves-to" }, "Saves to ", code(`${owner}/${repo} · ${syncBranch() || "default branch"} · ${docsFolder ? docsFolder + "/" : "/"}`)));
 }
 
-function homeBody(empty: boolean): Node[] {
-  const out: Node[] = [];
+function homeBody(empty: boolean): (Node | string)[] {
+  const out: (Node | string)[] = [];
   out.push(listHead());
   if (isLocal()) {
     out.push(
@@ -746,10 +781,11 @@ function homeBody(empty: boolean): Node[] {
     if (S.branchMissing) out.push(banner({ kind: "info", title: "Branch will be created", body: `${syncBranch()} does not exist yet. It is created on your first sync.` }, onBannerAction));
   }
   if (S.notice) out.push(banner({ ...S.notice, dismiss: "dismissNotice" }, (a) => (a === "dismissNotice" ? ((S.notice = null), render()) : onBannerAction(a))));
+  out.push(docsSelection() ?? "");
   out.push(h("div", { class: S.busy ? "small" : "sr-only", role: "status" }, S.busy || ""));
 
   if (empty) {
-    out.push(h("div", { class: "empty" }, h("p", { class: "empty-title" }, "No docs yet."), h("p", { class: "lead" }, "Select a frame and choose Mark as doc.")));
+    out.push(h("div", { class: "empty" }, h("p", { class: "empty-title" }, "No docs yet."), h("p", { class: "lead" }, "Create one with New doc, or select a frame on the canvas.")));
     return out;
   }
   for (const d of S.docs) out.push(docCard(d));
@@ -773,7 +809,7 @@ const STATE_KIND: Record<ReturnType<typeof docState>["kind"], StatusKind> = { sy
  * Doc card (HANDOFF-02 §3, HANDOFF-04 §4.3): name + status, description, frame link + Show more (on every card),
  * then the issue banners and the read-only details when open.
  */
-function card(key: string, name: string, frame: HTMLElement, issues: Issue[], synced: boolean, extra: Node[] = [], o: { desc?: string; details?: Node[] } = {}): HTMLElement {
+function card(key: string, name: string, frame: HTMLElement, issues: Issue[], synced: boolean, extra: Node[] = [], o: { desc?: string; counts?: string; details?: Node[] } = {}): HTMLElement {
   const st = docState(issues.flatMap((i) => (i.kind === "info" ? [] : [i.kind])), synced);
   const id = key.replace(/[^A-Za-z0-9_-]/g, "-");
   const open = S.expanded.has(key);
@@ -788,6 +824,7 @@ function card(key: string, name: string, frame: HTMLElement, issues: Issue[], sy
     { class: "card doc" },
     h("div", { class: "doc-head" }, h("div", { class: "doc-name", id: "n-" + id }, name), statusLabel(STATE_KIND[st.kind], st.label)),
     o.desc ? h("div", { class: "doc-desc", title: o.desc }, o.desc) : null,
+    o.counts ? h("div", { class: "doc-counts" }, o.counts) : null,
     h("div", { class: "doc-row" }, frame, toggle),
     open
       ? h(
@@ -806,11 +843,10 @@ const issueHref = (u: string) => (/^[a-z]+:\/\//i.test(u) ? u : "https://" + u);
 /** The filled-in details, read-only, then Edit details / Add details (§4.3). */
 function detailRows(d: DocInfo): Node[] {
   const row = (label: string, value: Node | string) => h("div", { class: "detail" }, h("span", { class: "label" }, label), h("div", { class: "detail-v" }, value));
-  const { issues, what, why } = d.details;
+  const { issues, info } = d.details;
   const rows = [
     issues.length ? row("Related issue", h("span", {}, ...issues.map((u) => h("a", { class: "detail-link", href: issueHref(u), target: "_blank", rel: "noreferrer" }, u)))) : null,
-    what.trim() ? row("What are we changing?", what) : null,
-    why.trim() ? row("Why are we changing it?", why) : null,
+    ...info.map((i) => row(i.title || "Additional information", i.text)),
   ].filter((r): r is HTMLDivElement => !!r);
   return [
     ...(rows.length ? rows : [h("p", { class: "small-muted" }, "Nothing added yet.")]),
@@ -856,37 +892,39 @@ function docCard(d: DocInfo): Node {
   // A new doc gets no banner: the NOT SYNCED label already says it (HANDOFF-04 review).
   if (!isLocal() && dd?.status === "changed")
     issues.push({ kind: "info", banner: { kind: "info", title: "Changed in Figma", body: "Edited since the last sync. The next sync updates the file on GitHub." } });
-  return card(d.docId, d.relPath.split("/").pop() ?? d.relPath, frameLink(`Frame: ${where}`, where, () => send({ type: "focus", docId: d.docId })), issues, synced, extra, {
+  return card(d.docId, d.relPath.split("/").pop() ?? d.relPath, frameLink("Show on canvas", where, () => send({ type: "focus", docId: d.docId })), issues, synced, extra, {
     desc: d.details.description.trim(),
+    counts: d.counts.sections ? [plural(d.counts.sections, "section"), plural(d.counts.screens, "screen"), plural(d.counts.notes, "note")].join(" · ") : "",
     details: detailRows(d),
   });
 }
 
-/** Footer (HANDOFF-04 §4.2): New doc + Mark as doc, then Sync all, or Download all .zip without a repository. */
+/** New doc + Sync all, or Download all .zip without a repository (handoff 05 §6.1). */
 function homeFooter(): Node[] {
   const busy = !!S.busy;
   const none = !S.docs.length; // Q5: nothing to download or sync
-  const mark = markBtn();
-  const markOff = mark.getAttribute("aria-disabled") === "true";
-  const pair = h("div", { class: "btn-row pair" }, secondaryBtn("New doc", { id: "new-doc-btn", iconBefore: "filePlus", onClick: () => openForm() }), mark);
-  if (markOff) pair.classList.add("mark-off");
   const main = isLocal()
     ? primaryBtn("Download all .zip", { onClick: () => startBuild("zip"), iconBefore: "download", busy: busy && !S.syncing, disabled: none })
     : primaryBtn(S.syncing ? "Syncing…" : "Sync all", { onClick: trySync, iconBefore: "refresh", busy, disabled: none || !canSync() });
-  return [pair, main];
+  return [footerRow(secondaryBtn("New doc", { id: "new-doc-btn", iconBefore: "filePlus", onClick: () => openForm() }), main)];
 }
 
-// ---------- 44–48 New doc / Edit details (HANDOFF-04 §5) ----------
-const LAYOUTS: { id: Layout; name: string; desc: string }[] = [
-  { id: "standard", name: "Standard", desc: "Table, screen, text" },
-  { id: "blank", name: "Blank", desc: "Title and description only" },
+// ---------- New doc (handoff 05 §6.5) / Edit details (HANDOFF-04 §5.2) ----------
+const SECTIONS: { type: SectionType; name: string; desc: string; on: boolean }[] = [
+  { type: "table", name: "Table", desc: "Links and facts in rows: issue, prototype, owner.", on: true },
+  { type: "screen", name: "Screens", desc: "Each screen with its annotations beside it. Filled by Add to documentation, portrait or landscape by the frame's shape.", on: true },
+  { type: "flow", name: "Flow", desc: "Several screens in a row, joined by flow arrows.", on: false },
+  { type: "before-after", name: "Before and after", desc: "Two screens side by side to compare.", on: false },
+  { type: "notes", name: "Notes", desc: "Notes you add from the plugin. Place them anywhere in the section.", on: true },
+  { type: "text", name: "Text", desc: "A heading and free text.", on: false },
 ];
-const fieldsOf = (f: FormFields): FormFields => ({ title: f.title.trim(), description: f.description, issues: f.issues, what: f.what, why: f.why, layout: f.layout });
+const hasInfo = (i: InfoItem) => !!(i.id || i.title.trim() || i.text.trim());
+const fieldsOf = (f: FormFields): FormFields => ({ title: f.title.trim(), description: f.description, issues: f.issues, info: f.info.filter(hasInfo), sections: f.sections });
 
-/** No doc: New doc (44). A doc: Edit details (48), filled in from the doc. */
-function openForm(d?: DocInfo) {
-  const base = d ? { title: d.title, ...d.details } : { title: "", ...EMPTY_DETAILS };
-  S.form = { ...base, layout: "standard", docId: d?.docId, issueDraft: "", infoOpen: !!(base.what.trim() || base.why.trim()), listOpen: false };
+/** No doc: New doc, optionally with something to put in it. A doc: Edit details (48), filled in from the doc. */
+function openForm(d?: DocInfo, add?: { ids: string[]; name: string }) {
+  const base = d ? { title: d.title, ...structuredClone(d.details) } : { title: "", ...EMPTY_DETAILS };
+  S.form = { ...base, sections: SECTIONS.filter((x) => x.on).map((x) => x.type), docId: d?.docId, removed: [], add: add?.ids ?? [], addName: add?.name ?? "", issueDraft: "", infoOpen: base.info.length > 0, sectionsOpen: true };
   if (d) S.form.initial = JSON.stringify(fieldsOf(S.form));
   S.notice = null;
   go("docForm");
@@ -911,13 +949,13 @@ function submitForm() {
   const f = S.form;
   if (!f || formBlocked(f)) return;
   const v = fieldsOf(withDraft(f));
-  const details: DocDetails = { description: v.description, issues: v.issues, what: v.what, why: v.why };
+  const details: DocDetails = { description: v.description, issues: v.issues, info: v.info };
   if (f.docId) {
     S.expanded.add(f.docId); // the card stays open (§5.2)
-    send({ type: "saveDetails", docId: f.docId, title: v.title, details });
+    send({ type: "saveDetails", docId: f.docId, title: v.title, details, removed: f.removed });
     closeForm("edit-" + f.docId.replace(/[^A-Za-z0-9_-]/g, "-"));
   } else {
-    send({ type: "newDoc", doc: { ...details, title: v.title, layout: v.layout } });
+    send({ type: "newDoc", doc: { ...details, title: v.title, sections: v.sections, add: f.add } });
     closeForm();
   }
 }
@@ -932,10 +970,10 @@ function syncSubmit() {
   else b.removeAttribute("title");
 }
 
-function areaField(id: string, label: string, value: string, placeholder: string, onInput: (v: string) => void, help?: string) {
+function areaField(id: string, label: string, value: string, placeholder: string, onInput: (v: string) => void, help?: string, optional = true) {
   const t = textArea({ id, value, placeholder, height: 76, onInput: (v) => (onInput(v), syncSubmit()) });
   if (help) t.setAttribute("aria-describedby", id + "-help");
-  return h("div", { class: "field" }, h("label", { for: id }, label, h("span", { class: "opt" }, "(optional)")), t, help ? h("div", { class: "help", id: id + "-help" }, help) : null);
+  return h("div", { class: "field" }, h("label", { for: id }, label, optional ? h("span", { class: "opt" }, "(optional)") : null), t, help ? h("div", { class: "help", id: id + "-help" }, help) : null);
 }
 
 function vDocForm() {
@@ -960,7 +998,7 @@ function vDocForm() {
     f.issueDraft = "";
     render();
   };
-  const issue = field({ id: "f-issue", label: "Related issue", optional: true, value: f.issueDraft, placeholder: "e.g. https://github.com/your-name/design-docs/issues/12", help: "Link to the task this design belongs to, e.g. a GitHub issue or a Jira ticket. Optional. Added as a row in the table.", onInput: (v) => set({ issueDraft: v }) });
+  const issue = field({ id: "f-issue", label: "Related issue", optional: true, value: f.issueDraft, placeholder: "https://github.com/…/issues/142", help: "Link to the GitHub issue this change belongs to, so developers find the discussion.", onInput: (v) => set({ issueDraft: v }) });
   (issue.querySelector("input") as HTMLInputElement).onkeydown = (e) => e.key === "Enter" && (e.preventDefault(), addIssue());
   if (f.issues.length)
     issue.append(
@@ -993,40 +1031,105 @@ function vDocForm() {
       ),
     );
 
+  const addInfo = () => {
+    f.info = [...f.info, { title: "", text: "" }];
+    render();
+    document.getElementById(`f-info-${f.info.length - 1}-t`)?.focus();
+  };
+  const infoItem = (x: InfoItem, i: number) =>
+    h(
+      "div",
+      { class: "card info-item", role: "group", "aria-label": `Information ${i + 1}` },
+      field({ id: `f-info-${i}-t`, label: "Title", value: x.title, placeholder: "Why are we changing it?", onInput: (v) => ((x.title = v), syncSubmit()) }),
+      areaField(`f-info-${i}-n`, "Note", x.text, "Write it like a note. It becomes a Text section.", (v) => (x.text = v), undefined, false),
+      h(
+        "button",
+        {
+          type: "button",
+          class: "ghost",
+          "aria-label": `Remove information ${i + 1}`,
+          onclick: () => {
+            if (x.id) f.removed.push(x.id);
+            f.info = f.info.filter((y) => y !== x);
+            render();
+            document.getElementById("f-info-add")?.focus();
+          },
+        },
+        icon("trash", 16, 1.8),
+        "Remove",
+      ),
+    );
   const info = h(
     "section",
-    { class: "add-info" },
-    h(
-      "button",
-      { type: "button", id: "add-info-btn", class: "add-info-head", "aria-expanded": String(f.infoOpen), "aria-controls": "add-info", onclick: () => ((f.infoOpen = !f.infoOpen), render()) },
-      h("span", { class: "add-info-t" }, h("span", { class: "add-info-title" }, "Additional information", h("span", { class: "opt" }, "(optional)")), h("span", { class: "help" }, "What are we changing? Why are we changing it?")),
-      icon(f.infoOpen ? "chevronUp" : "chevronDown", 16, 1.8),
-    ),
+    { class: "form-group" },
+    listHeading({
+      id: "f-info",
+      text: "Additional information",
+      optional: true,
+      open: f.infoOpen,
+      controls: "f-info-body",
+      onToggle: () => {
+        f.infoOpen = !f.infoOpen;
+        if (f.infoOpen && !f.info.length) f.info = [{ title: "", text: "" }]; // ready to type
+        render();
+      },
+    }),
     f.infoOpen
       ? h(
           "div",
-          { class: "add-info-body", id: "add-info" },
-          areaField("f-what", "What are we changing?", f.what, "e.g. 1. The Pay button stays disabled until the form is valid", (v) => (f.what = v), "Markdown works: start a line with 1. for a numbered list or - for bullets."),
-          areaField("f-why", "Why are we changing it?", f.why, "e.g. People drop out when they can't see what is wrong", (v) => (f.why = v)),
+          { class: "form-group", id: "f-info-body" },
+          h("span", { class: "help" }, "Anything else the doc should say, written like a note: a title and the text. Each one becomes a Text section."),
+          ...f.info.map(infoItem),
+          h("button", { type: "button", id: "f-info-add", class: "ghost blue", onclick: addInfo }, icon("plus", 16, 2), "Add information"),
         )
       : null,
   );
+  const sections = h(
+    "section",
+    { class: "form-group" },
+    listHeading({ id: "f-sec", text: "Sections", open: f.sectionsOpen, controls: "f-sec-body", onToggle: () => ((f.sectionsOpen = !f.sectionsOpen), render()) }),
+    f.sectionsOpen
+      ? h(
+          "div",
+          { class: "form-group", id: "f-sec-body" },
+          h("span", { class: "help" }, "The building blocks of a doc. Empty sections stay on the canvas as a guide but are left out of the export."),
+          ...SECTIONS.map((x) =>
+            checkCard({ id: "f-sec-" + x.type, name: x.name, desc: x.desc, checked: f.sections.includes(x.type), onChange: (on) => (f.sections = on ? [...f.sections, x.type] : f.sections.filter((t) => t !== x.type)) }),
+          ),
+        )
+      : null,
+  );
+  // only while someone creates the first doc of this file
+  const tip =
+    isNew && !S.docs.length && !S.user.docTipDismissed
+      ? banner(
+          {
+            kind: "info",
+            title: "Edit your docs freely",
+            body: "Move, resize, restyle or delete anything inside a doc frame. Nothing breaks: the plugin keeps track of every section. To add screens and notes, select them and use Add to documentation.",
+            dismiss: "dismiss",
+          },
+          () => (saveUser({ docTipDismissed: true }), render(), document.getElementById("f-title")?.focus()),
+        )
+      : null;
 
   const blocked = formBlocked(f);
   const view = h(
     "div",
     { class: "screen" },
-    tabs("docs", switchTab),
+    tabBar("docs"),
     h(
       "main",
       { class: "screen-body form" },
       heading(1, isNew ? "New doc" : "Edit details"),
-      h("p", { class: "help" }, isNew ? "Name it and describe it. Everything else is optional." : "Change the details of this doc or add new ones."),
+      h("p", { class: "help" }, isNew ? "Name the doc and pick what it starts with. You can add, move and delete sections on the canvas later." : "Change the details of this doc or add new ones."),
+      tip,
+      f.add.length ? banner({ kind: "info", title: "Create a doc first", body: `This file has no doc yet. ${f.addName} will be added to the new one.` }, onBannerAction) : null,
       title,
       areaField("f-desc", "Description", f.description, "e.g. The new payment form in checkout, for the web team. Saved cards are out of scope.", (v) => (f.description = v), "What is this doc about? Who is it for? What is out of scope?"),
       issue,
-      isNew && SHOW_START_FROM ? startFrom(f) : null,
       info,
+      isNew ? sections : null,
     ),
     h(
       "footer",
@@ -1037,7 +1140,6 @@ function vDocForm() {
       ),
     ),
   );
-  // Escape cancels, unless it is closing the Start from list.
   view.onkeydown = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || document.querySelector(".scrim")) return;
     e.preventDefault();
@@ -1046,267 +1148,435 @@ function vDocForm() {
   return view;
 }
 
-/** Hidden for now (round 2, 2.5): New doc always builds the Standard frame. Set true to bring the dropdown back. */
-const SHOW_START_FROM = false;
+// ---------- Companion (handoff 05 §3): one screen that follows the canvas selection ----------
+const cmd = (c: CompanionCmd) => send({ type: "companion", cmd: c });
+const TITLE_HELP = "Left empty, the note gets a default title.";
+const NOTE_PLACEHOLDER = "Write it down before you forget it…";
+const newTitle = () => nextTitle([...S.co.notes, ...S.co.canvas].map((n) => n.title));
+const selKey = (s: CompanionSel) => ("note" in s ? s.note.id : "id" in s ? s.id : s.kind);
+const tabBar = (active: Tab) => tabs(active, listed().length, S.docs.length, switchTab);
+const noticeBanner = () => (S.notice ? banner({ ...S.notice, dismiss: "dismissNotice" }, (a) => (a === "dismissNotice" ? ((S.notice = null), render()) : onBannerAction(a))) : null);
 
-/** Start from: select button + listbox (HANDOFF-04 §3, screen 47). */
-function startFrom(f: DocForm): HTMLElement {
-  const close = () => {
-    f.listOpen = false;
-    render();
-    document.getElementById("start-btn")?.focus();
-  };
-  const choose = (l: Layout) => ((f.layout = l), close());
-  const open = (focus: Layout = f.layout) => {
-    f.listOpen = true;
-    render();
-    document.getElementById("opt-" + focus)?.focus();
-  };
-  const current = LAYOUTS.find((l) => l.id === f.layout) as (typeof LAYOUTS)[number];
-  const btn = h(
-    "button",
-    { type: "button", id: "start-btn", class: "select", "aria-haspopup": "listbox", "aria-expanded": String(f.listOpen), "aria-labelledby": "start-l start-btn", onclick: () => (f.listOpen ? close() : open()) },
-    h("span", {}, current.name),
-    icon(f.listOpen ? "chevronUp" : "chevronDown", 16, 1.8),
-  );
-  btn.onkeydown = (e: KeyboardEvent) => {
-    if (!f.listOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) (e.preventDefault(), open());
-  };
-  const list = f.listOpen
-    ? h(
-        "ul",
-        { class: "listbox", role: "listbox", "aria-label": "Start from", id: "start-list" },
-        ...LAYOUTS.map((l, i) => {
-          const on = l.id === f.layout;
-          const o = h(
-            "li",
-            { role: "option", id: "opt-" + l.id, tabindex: "-1", "aria-selected": String(on), class: "option", onclick: () => choose(l.id) },
-            h("span", { class: "option-l" }, on ? icon("tick", 16, 2.2) : h("span", { class: "tick-gap" }), h("span", { class: "option-name" }, l.name)),
-            h("span", { class: "option-d" }, l.desc),
-          );
-          o.onkeydown = (e: KeyboardEvent) => {
-            const d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-            if (d) (e.preventDefault(), document.getElementById("opt-" + LAYOUTS[(i + d + LAYOUTS.length) % LAYOUTS.length].id)?.focus());
-            else if (e.key === "Enter" || e.key === " ") (e.preventDefault(), choose(l.id));
-            else if (e.key === "Escape") (e.preventDefault(), close());
-            else if (e.key === "Tab") ((f.listOpen = false), render());
-          };
-          return o;
-        }),
-      )
-    : null;
+/** Title + Note, the same ids in every state, so focus survives a state change (e.g. frame → annotation). */
+function noteFields(v: { title: string; text: string }, o: { placeholder?: string; noteHelp?: string; error?: string; onTitle: (v: string) => void; onText: (v: string) => void; onBlur?: () => void }): HTMLElement[] {
+  const title = field({ id: "c-title", label: "Title", optional: true, value: v.title, placeholder: newTitle(), help: TITLE_HELP, onInput: o.onTitle, onCommit: o.onBlur });
+  const text = textArea({ id: "c-text", value: v.text, placeholder: o.placeholder ?? NOTE_PLACEHOLDER, height: 76, describedBy: [o.error && "c-text-err", o.noteHelp && "c-text-help"].filter(Boolean).join(" ") || undefined, onInput: o.onText });
+  text.setAttribute("aria-required", "true");
+  if (o.error) text.setAttribute("aria-invalid", "true");
+  if (o.onBlur) text.onblur = o.onBlur;
+  return [
+    title,
+    h(
+      "div",
+      { class: "field" },
+      h("label", { for: "c-text" }, "Note", h("span", { class: "req", "aria-hidden": "true" }, "*")),
+      text,
+      o.error ? h("div", { class: "field-error", id: "c-text-err", role: "alert" }, icon("error", 14, 2), o.error) : null,
+      o.noteHelp ? h("div", { class: "help", id: "c-text-help" }, o.noteHelp) : null,
+    ),
+  ];
+}
+const savedToTab = () => h("span", { class: "help" }, "Notes are saved to a separate tab.");
+
+/** New note (C1a, C2, C3). The text stays while the selection changes: write first, then pick the object. */
+function noteForm(primary: () => HTMLElement): HTMLElement {
   return h(
-    "div",
-    { class: "field select-field" },
-    h("span", { class: "field-l", id: "start-l" }, "Start from"),
-    btn,
-    h("div", { class: "help" }, "Sets up the doc frame in Figma with placeholders to fill in. You can add or duplicate sections later."),
-    list,
+    "section",
+    { class: "card co-card", "aria-label": "New note" },
+    ...noteFields(S.note, {
+      error: S.noteError,
+      onTitle: (v) => (S.note.title = v),
+      onText: (v) => {
+        S.note.text = v;
+        const b = primary();
+        setDisabled(b, !v.trim() || S.noteBusy);
+        b.title = v.trim() ? "" : "Write a note first";
+        if (S.noteError && v.trim()) ((S.noteError = ""), render());
+      },
+    }),
+    colorPicker({ id: "c-colour", label: "Colour", selected: S.note.colour, onSelect: (c) => ((S.note.colour = c), render()) }),
+    savedToTab(),
   );
 }
+/** Save (secondary, always on) + the state's primary, disabled until there is a note. */
+function noteFooter(save: string, primary: { label: string; icon: IconName; run: (n: NoteDraft) => void }) {
+  const go = (run: (n: NoteDraft) => void) => {
+    if (S.noteBusy) return;
+    if (!S.note.text.trim()) {
+      S.noteError = "Write a note first.";
+      render();
+      return document.getElementById("c-text")?.focus();
+    }
+    S.noteBusy = true; // until main answers, so a double click adds one note
+    run({ ...S.note });
+  };
+  const empty = !S.note.text.trim();
+  const b = primaryBtn(primary.label, { id: "c-primary", iconBefore: primary.icon, disabled: empty || S.noteBusy, title: empty ? "Write a note first" : undefined, onClick: () => go(primary.run) });
+  return { b, row: footerRow(secondaryBtn(save, { id: "c-save", onClick: () => go((note) => cmd({ type: "saveNote", note })) }), b) };
+}
 
-// ---------- 30–35 companion (handoff 03) ----------
-const isOpen = (key: string) => !S.prefs.closed.includes(key);
-function toggleOpen(key: string) {
-  S.prefs = { ...S.prefs, closed: isOpen(key) ? [...S.prefs.closed, key] : S.prefs.closed.filter((k) => k !== key) };
-  send({ type: "savePrefs", prefs: S.prefs });
+const callout = (name: string, kind: { label: string; icon: IconName } | null, ...kids: (Node | null)[]) =>
+  h(
+    "section",
+    { class: "card co-card callout", "aria-label": "Selected on canvas" },
+    h(
+      "div",
+      { class: "callout-head" },
+      h("div", { class: "callout-t" }, h("span", { class: "label" }, "Selected on canvas"), h("span", { class: "title3" }, name)),
+      kind ? h("span", { class: "label kind" }, icon(kind.icon, 12, 2.2), kind.label) : null,
+    ),
+    ...kids,
+  );
+const linkedRow = (l: LinkedObject, unlink = false) =>
+  h(
+    "div",
+    { class: "linked" },
+    icon("dashed", 16, 1.8),
+    h("span", { class: "linked-t" }, h("span", { class: "mono" }, l.name)),
+    unlink ? iconBtn("unlink", "Unlink", `Unlink ${l.name}`, () => (document.getElementById("links-toggle")?.focus(), cmd({ type: "unlink", markerId: l.id }))) : null,
+  );
+const deleteBtn = (onClick: () => void) => secondaryBtn("Delete", { id: "c-delete", iconBefore: "trash", onClick });
+const editFooter = (text: string, onDelete: () => void) => [h("div", { class: "edit-foot" }, h("span", { class: "help" }, text), deleteBtn(onDelete))];
+
+// Autosave: the canvas follows a short typing pause, or leaving the field.
+let editTimer: ReturnType<typeof setTimeout> | undefined;
+let unsaved: CompanionCmd | null = null;
+function flushEdit() {
+  clearTimeout(editTimer);
+  const c = unsaved;
+  unsaved = null;
+  if (c) cmd(c);
+}
+function saveSoon(c: CompanionCmd | null) {
+  unsaved = c;
+  clearTimeout(editTimer);
+  if (c) editTimer = setTimeout(flushFrameNote, 500);
+}
+function editNote(patch: Partial<NoteDraft> & { number?: number }) {
+  const s = S.co.sel;
+  if (!("note" in s)) return;
+  saveSoon({ type: "edit", id: s.note.id, patch: { ...(unsaved?.type === "edit" ? unsaved.patch : {}), ...patch } });
+}
+/** C6b: nothing is created until there is text; sent once, then the frame arrives back as an annotation. */
+function editFrameNote() {
+  const s = S.co.sel;
+  if (s.kind === "annotation" || s.kind === "note") return editNote({ title: S.edit.title, text: S.edit.text });
+  if (s.kind !== "frame" || S.frameSent) return;
+  saveSoon(S.edit.text.trim() ? { type: "frameNote", frameId: s.id, title: S.edit.title, text: S.edit.text } : null);
+}
+function flushFrameNote() {
+  if (unsaved?.type === "frameNote") S.frameSent = JSON.stringify([S.edit.title, S.edit.text]);
+  flushEdit();
+}
+
+/** Fields of the selected note. A field being typed in keeps its text; everything else follows the canvas. */
+function loadEdit(prev: CompanionSel, s: CompanionSel) {
+  const same = selKey(prev) === selKey(s);
+  if (S.frameOpen && prev.kind === "frame" && s.kind === "annotation" && s.links.some((l) => l.id === prev.id)) {
+    const typedOn = S.frameSent !== JSON.stringify([S.edit.title, S.edit.text]);
+    S.frameOpen = false;
+    S.frameSent = "";
+    S.edit.number = String(s.number);
+    if (typedOn) editNote({ title: S.edit.title, text: S.edit.text }); // typed while the annotation was being made
+    return;
+  }
+  if (!same) {
+    S.frameOpen = false;
+    S.frameSent = "";
+  }
+  if (!("note" in s)) {
+    if (!same) S.edit = { title: "", text: "", number: "" };
+    return;
+  }
+  const typing = same && document.hasFocus() ? document.activeElement?.id : "";
+  const open = same && unsaved?.type === "edit" ? unsaved.patch : {};
+  if (typing !== "c-title" && open.title === undefined) S.edit.title = s.note.title;
+  if (typing !== "c-text" && open.text === undefined) S.edit.text = s.note.text;
+  if (s.kind === "annotation" && typing !== "c-number" && open.number === undefined) S.edit.number = String(s.number);
+}
+
+function setAutoConnect(on: boolean) {
+  S.co.autoConnect = on;
+  cmd({ type: "autoConnect", on });
   render();
 }
+const cancelPick = () => cmd({ type: "pick", mode: null });
 
 function vCompanion() {
+  const s = S.co.sel;
+  const { body, footer } = companionState(s);
   return h(
     "div",
     { class: "screen" },
-    tabs("companion", switchTab),
+    tabBar("companion"),
     h(
       "main",
       { class: "screen-body" },
       heading(1, "Companion"),
-      S.notice ? banner({ ...S.notice, dismiss: "dismissNotice" }, (a) => (a === "dismissNotice" ? ((S.notice = null), render()) : onBannerAction(a))) : null,
-      flowCard(), annotationCard(), quickNoteCard(), ...notesList()),
-  );
-}
-
-function flowCard() {
-  const ok = S.counts.objects >= 2; // Q-F1: more than two chain in selection order
-  return collapsibleCard({
-    id: "flow",
-    title: "Flow",
-    open: isOpen("flow"),
-    onToggle: () => toggleOpen("flow"),
-    description: "Select two or more objects in the order of the flow. Spud draws an arrow from each one to the next.",
-    content: [
-      switchCtl({
-        id: "auto-connect",
-        label: "Auto connect",
-        hint: "(shift + click)",
-        checked: S.prefs.autoConnect,
-        onChange: (v) => {
-          S.prefs = { ...S.prefs, autoConnect: v };
-          send({ type: "savePrefs", prefs: S.prefs });
-          render();
-        },
-      }),
-      colorPicker({
-        id: "flow-color",
-        selected: S.prefs.flowColor,
-        onSelect: (c) => {
-          S.prefs = { ...S.prefs, flowColor: c };
-          send({ type: "savePrefs", prefs: S.prefs });
-          render();
-        },
-      }),
-      secondaryBtn("Connect", { id: "connect-btn", disabled: !ok, title: ok ? undefined : "Select two or more objects", onClick: () => ((S.flowNote = ""), send({ type: "connect" })) }),
-      // test (round 2, Q9): not designed yet; remove or redesign before release
-      secondaryBtn("Export flow as image (test)", { id: "flow-export", disabled: S.counts.objects < 1, title: S.counts.objects < 1 ? "Select a connected object" : undefined, onClick: () => send({ type: "exportFlow" }) }),
-      S.flowNote
-        ? banner({ kind: "info", title: "Already connected", body: S.flowNote, dismiss: "dismiss" }, () => {
-            S.flowNote = "";
-            render();
-            document.getElementById("connect-btn")?.focus();
-          })
+      noticeBanner(),
+      // Q-J6: visible in every state, so nobody gets stuck in it
+      S.co.autoConnect
+        ? banner({ kind: "info", title: "Auto connect is on", body: "Shift-click frames one after another to connect them.", link: { label: "Turn off", action: "off" } }, () => setAutoConnect(false))
         : null,
-    ],
-  });
-}
-
-function annotate(text: string, title = "") {
-  send({ type: "annotate", title, text, color: S.ann.color });
-}
-
-function clearAnnHint() {
-  if (!S.annHint) return;
-  S.annHint = "";
-  document.getElementById("ann-hint")?.remove(); // no re-render while typing
-}
-
-function annotationCard() {
-  const ok = S.counts.objects > 0; // Q-A1: the selection is the only requirement
-  return collapsibleCard({
-    id: "annotation",
-    title: "Annotation",
-    open: isOpen("annotation"),
-    onToggle: () => toggleOpen("annotation"),
-    description: "Select an object, it gets an outline with a numbered tab, and the annotation appears beside it. Numbers count up on their own.",
-    content: [
-      field({ id: "ann-title", label: "Title", optional: true, value: S.ann.title, placeholder: "e.g. Error state", help: "What's the topic?", onInput: (v) => ((S.ann.title = v), clearAnnHint()) }),
-      h(
-        "div",
-        { class: "field" },
-        h("label", { for: "ann-text" }, "Text", h("span", { class: "opt" }, "(optional)")),
-        textArea({ id: "ann-text", value: S.ann.text, placeholder: "e.g. Shows when the card number is invalid.", height: 84, describedBy: "ann-text-help", onInput: (v) => ((S.ann.text = v), clearAnnHint()) }),
-        h("div", { class: "help", id: "ann-text-help" }, "What do you want to annotate?"),
-      ),
-      colorPicker({ id: "ann-color", selected: S.ann.color, onSelect: (c) => ((S.ann.color = c), render()) }),
-      secondaryBtn("Create annotation", {
-        id: "ann-create",
-        disabled: !ok,
-        title: ok ? undefined : "Select an object",
-        onClick: () => {
-          if (!S.ann.title.trim() && !S.ann.text.trim()) {
-            S.annHint = "Add a title or a note.";
-            render();
-            return announce(S.annHint);
-          }
-          S.annPending = true;
-          annotate(S.ann.text, S.ann.title);
-        },
-      }),
-      S.annHint ? h("div", { class: "field-error", id: "ann-hint" }, icon("error", 14, 2), S.annHint) : null,
-    ],
-  });
-}
-
-function quickNoteCard() {
-  const empty = () => !S.noteDraft.trim();
-  const save = secondaryBtn("Save note", { id: "note-save", disabled: empty(), title: empty() ? "Write a note first" : undefined, onClick: saveNote });
-  return collapsibleCard({
-    id: "note",
-    title: "Quick note",
-    open: isOpen("note"),
-    onToggle: () => toggleOpen("note"),
-    description: "Quick notes stay in the plugin, not on the canvas. You can add them as annotations later.",
-    content: [
-      textArea({
-        id: "note-draft",
-        label: "Quick note",
-        value: S.noteDraft,
-        placeholder: "e.g. Ask dev about the loading state",
-        height: 72,
-        describedBy: "note-draft-help",
-        onInput: (v) => {
-          S.noteDraft = v;
-          setDisabled(save, empty());
-          save.title = empty() ? "Write a note first" : "";
-        },
-      }),
-      h("div", { class: "help", id: "note-draft-help" }, "What do you want to remember?"),
-      save,
-    ],
-  });
-}
-
-function saveNote() {
-  const text = S.noteDraft.trim();
-  if (!text) return;
-  S.notes = [{ id: uuid(), text, createdAt: new Date().toISOString() }, ...S.notes]; // Q-N5: newest first
-  S.noteDraft = "";
-  send({ type: "saveNotes", notes: S.notes });
-  render();
-  announce("Note saved");
-  document.getElementById("note-draft")?.focus();
-}
-
-/** Deletes only the note; annotations made from it stay on the canvas. */
-function confirmDeleteNote(n: QuickNote) {
-  const focus = (id: string) => (document.getElementById(id) ?? document.getElementById("tab-companion"))?.focus();
-  dialog(
-    { kind: "warning", title: "Delete this note?", body: "The note is removed from the plugin. Annotations made from it stay on the canvas." },
-    [
-      { label: "No", onClick: () => focus("del-" + n.id) },
-      {
-        label: "Yes, delete",
-        primary: true,
-        onClick: () => {
-          const i = S.notes.indexOf(n);
-          S.notes = S.notes.filter((x) => x.id !== n.id);
-          send({ type: "saveNotes", notes: S.notes });
-          render();
-          announce("Note deleted");
-          const next = S.notes[Math.min(i, S.notes.length - 1)];
-          focus(next ? "del-" + next.id : "note-draft"); // the next note, else the note field
-        },
-      },
-    ],
-    () => {}, // each button moves focus itself, after the re-render
+      ...body,
+    ),
+    h("footer", { class: "screen-footer" }, ...footer),
   );
 }
 
-/** `### Quick notes (n)` in Companion; "Add as annotation" while an object is selected (33). Not shown in Docs. */
-function notesList(): HTMLElement[] {
-  if (!S.notes.length) return [];
-  const key = "qn-companion";
-  const open = isOpen(key);
-  const withAction = S.counts.objects > 0;
-  return [
-    listHeading({ id: key + "-toggle", text: `Quick notes (${S.notes.length})`, open, controls: key, onToggle: () => toggleOpen(key) }),
-    open
-      ? h(
-          "ul",
-          { class: "notes", id: key },
-          ...S.notes.map((n) =>
-            noteCard({
-              id: n.id,
-              when: noteTime(n.createdAt),
-              text: n.text,
-              annotated: !!n.annotated,
-              onDelete: () => confirmDeleteNote(n),
-              action: withAction ? secondaryBtn("Add as annotation", { id: "add-" + n.id, onClick: () => ((S.notePending = n.id), annotate(n.text)) }) : undefined,
+function companionState(s: CompanionSel): { body: (Node | null)[]; footer: Node[] } {
+  const colour = (selected: string, onSelect: (c: string) => void, label = "Colour") => colorPicker({ id: "c-colour", label, selected, onSelect });
+  switch (s.kind) {
+    case "none":
+    case "many": {
+      const f = noteFooter("Save note", { label: "Put on canvas", icon: "noteAdd", run: (note) => cmd({ type: "place", note }) });
+      const many = s.kind === "many";
+      return {
+        body: [
+          S.hintDismissed.has("companion") || S.co.autoConnect
+            ? null
+            : banner(
+                {
+                  kind: "info",
+                  title: many ? "Several objects selected" : "Nothing selected on canvas",
+                  body: many ? "Select one object for more options." : "Select something on the canvas for more options, like flow arrows and annotations.",
+                  dismiss: "dismiss",
+                },
+                () => (dismissHint(), document.getElementById("c-title")?.focus()),
+              ),
+          noteForm(() => f.b),
+          h(
+            "section",
+            { class: "card co-card", "aria-label": "Flow" },
+            switchCtl({
+              id: "auto-connect",
+              label: "Auto connect flow (Shift-click)",
+              help: "Click frames one after another to connect them. They are drawn from the last selected frame to the next one.",
+              checked: S.co.autoConnect,
+              onChange: setAutoConnect,
             }),
           ),
-        )
-      : null,
-  ].filter((x) => x !== null) as HTMLElement[];
+        ],
+        footer: [f.row],
+      };
+    }
+    case "object": {
+      const f = noteFooter("Save as note", { label: "Annotate", icon: "pin", run: (note) => cmd({ type: "annotate", note }) });
+      const picking = S.co.picking === "arrow";
+      const arrow = secondaryBtn("Flow arrow", { id: "c-arrow", iconBefore: "arrow", md: true, onClick: () => (picking ? cancelPick() : cmd({ type: "pick", mode: { type: "arrow", id: s.id } })) });
+      arrow.setAttribute("aria-pressed", String(picking));
+      const frame = secondaryBtn("Frame", { id: "c-frame", iconBefore: "dashed", md: true, title: "Puts a coloured border around the object, without a number", onClick: () => cmd({ type: "frame", colour: S.note.colour }) });
+      const add = !picking && S.selection?.ids.length ? addBtn(S.selection, s.name) : null;
+      const box = callout(
+        s.name,
+        null,
+        h("div", { class: "btn-row pair" }, arrow, frame),
+        add,
+        h(
+          "span",
+          { class: "help" },
+          picking ? "Click the frame the flow goes to. The arrow is drawn automatically." : "Frame adds a coloured border, without a number." + (add ? " Add to documentation copies the frame and its annotations into a doc." : ""),
+        ),
+        picking ? colorPicker({ id: "c-arrow-colour", label: "Arrow colour", selected: S.co.prefs.flowColor, onSelect: (c) => setPrefs({ flowColor: c }) }) : null,
+      );
+      return { body: [noteForm(() => f.b), box], footer: [f.row] };
+    }
+    case "annotation":
+    case "note": {
+      const ann = s.kind === "annotation" ? s : null;
+      const pickingLink = S.co.picking === "link";
+      const linkHint = pickingLink ? h("span", { class: "help", role: "status" }, "Click the object on the canvas to link it. Press Escape to cancel.") : null;
+      const pickLink = () => (pickingLink ? cancelPick() : (flushEdit(), cmd({ type: "pick", mode: { type: "link", id: s.note.id } })));
+      const number = h("input", { id: "c-number", class: "mono", value: S.edit.number, inputmode: "numeric", autocomplete: "off" });
+      number.oninput = () => {
+        S.edit.number = number.value = number.value.replace(/\D/g, "").slice(0, 3);
+        if (Number(S.edit.number)) editNote({ number: Number(S.edit.number) });
+      };
+      number.onblur = flushEdit;
+      const remove = () => (saveSoon(null), cmd({ type: "deleteNotes", ids: [s.note.id] }));
+      const body: (Node | null)[] = [
+        callout(
+          ann ? `Annotation ${ann.number}` : s.note.title || "Note",
+          ann ? { label: "Annotation", icon: "kindAnnotation" } : { label: "Note", icon: "kindNote" },
+          ...noteFields(S.edit, {
+            onTitle: (v) => ((S.edit.title = v), editNote({ title: v })),
+            onText: (v) => ((S.edit.text = v), editNote({ text: v })),
+            onBlur: flushEdit,
+          }),
+          h(
+            "div",
+            { class: "colour-row" },
+            colour(s.note.colour, (c) => ((s.note.colour = c), editNote({ colour: c }), flushEdit(), render())),
+            ann ? h("div", { class: "field number" }, h("label", { for: "c-number" }, "Number"), number) : null,
+          ),
+          savedToTab(),
+        ),
+      ];
+      if (!ann) {
+        const annotate = primaryBtn("Annotate object", { id: "c-primary", iconBefore: "link", onClick: pickLink });
+        annotate.setAttribute("aria-pressed", String(pickingLink));
+        return { body, footer: [h("div", { class: "note-foot" }, linkHint ?? h("span", { class: "help" }, "Saves as you type. You can also edit the note on the canvas."), footerRow(deleteBtn(remove), annotate))] };
+      }
+      body.push(
+        listHeading({ id: "links-toggle", text: "Linked to", count: ann.links.length, open: S.linksOpen, controls: "c-links", onToggle: () => ((S.linksOpen = !S.linksOpen), render()) }),
+        S.linksOpen
+          ? h(
+              "div",
+              { id: "c-links", class: "linked-list" },
+              ...ann.links.map((l) => linkedRow(l, true)),
+              h("button", { type: "button", id: "c-link-more", class: "ghost blue", "aria-pressed": String(pickingLink), onclick: pickLink }, icon("plus", 16, 2), "Link another object"),
+              linkHint,
+            )
+          : null,
+      );
+      return { body, footer: editFooter("Saves as you type. You can also edit it on the canvas.", remove) };
+    }
+    case "frame":
+      return {
+        body: [
+          callout(
+            `Frame on ${s.around.name}`,
+            { label: "Frame", icon: "dashed" },
+            ...(S.frameOpen
+              ? noteFields(S.edit, {
+                  placeholder: "What should people know about this object?",
+                  noteHelp: "The annotation is only added once you type a note. Leave it empty and the frame stays a frame.",
+                  onTitle: (v) => ((S.edit.title = v), editFrameNote()),
+                  onText: (v) => ((S.edit.text = v), editFrameNote()),
+                  onBlur: flushFrameNote,
+                })
+              : []),
+            colour(s.colour, (c) => ((s.colour = c), cmd({ type: "colour", id: s.id, colour: c }), render())),
+            S.frameOpen
+              ? h("button", { type: "button", id: "c-frame-note", class: "ghost blue", onmousedown: (e: Event) => e.preventDefault(), onclick: () => (saveSoon(null), (S.edit = { title: "", text: "", number: "" }), (S.frameOpen = false), render()) }, "Remove note")
+              : secondaryBtn("Add a note", { id: "c-frame-note", iconBefore: "pin", md: true, onClick: () => ((S.frameOpen = true), render(), document.getElementById("c-text")?.focus()) }),
+          ),
+          sectionHeading("Around"),
+          linkedRow(s.around),
+        ],
+        footer: editFooter("Saves as you type. You can also change it on the canvas.", () => (saveSoon(null), cmd({ type: "deleteObject", id: s.id }))),
+      };
+    case "arrow":
+      return {
+        body: [callout("Flow arrow", { label: "Flow", icon: "arrow" }, colour(s.colour, (c) => ((s.colour = c), cmd({ type: "colour", id: s.id, colour: c }), render()), "Arrow colour"))],
+        footer: editFooter("Saves as you type. You can also change it on the canvas.", () => cmd({ type: "deleteObject", id: s.id })),
+      };
+  }
+}
+
+/** New state from main. Only re-renders where it shows; what is being typed is kept (loadEdit). */
+function onCompanionState(next: CompanionState) {
+  const prev = S.co.sel;
+  if (selKey(prev) !== selKey(next.sel)) flushFrameNote();
+  S.co = next;
+  loadEdit(prev, next.sel);
+  const s = next.sel;
+  const shown = S.route === "companion" || S.route === "notes" || S.route === "home";
+  if (selKey(prev) !== selKey(s)) {
+    if ("note" in s) S.closedGroups.delete(s.kind === "note" ? "placed" : "annotations");
+    const name = { none: "Nothing", many: "Several objects", object: "name" in s ? s.name : "", annotation: "number" in s ? `Annotation ${s.number}` : "", note: "note" in s ? s.note.title : "", frame: "Frame", arrow: "Flow arrow" }[s.kind];
+    if (shown) announce(`${name} selected`);
+  }
+  // elsewhere only the tab's count: a re-render could drop what is being typed in Settings
+  if (shown) render();
+  else document.querySelector("#tab-notes .count")?.replaceChildren(`(${listed().length})`);
+  if (S.route === "notes" && selKey(prev) !== selKey(s)) document.querySelector('.note[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+}
+
+// ---------- Notes tab (handoff 05 §4) ----------
+/** "Remove notes once they are on the canvas": canvas notes leave the list, not the canvas. */
+const listed = (): CanvasNote[] => [...S.co.notes, ...(S.co.prefs.removePlaced ? [] : S.co.canvas)];
+
+function vNotes() {
+  const { sel, notes, canvas, prefs } = S.co;
+  const object = sel.kind === "object" ? sel.name : "";
+  const groups = [
+    { key: "private", name: "Not on canvas", list: notes as CanvasNote[] },
+    { key: "placed", name: "On canvas as note", list: canvas.filter((n) => !n.number) },
+    { key: "annotations", name: "Annotations", list: canvas.filter((n) => n.number) },
+  ].filter((g) => g.key === "private" || !prefs.removePlaced);
+  return h(
+    "div",
+    { class: "screen" },
+    tabBar("notes"),
+    h(
+      "main",
+      { class: "screen-body" },
+      h("div", { class: "notes-head" }, heading(1, `Notes (${listed().length})`), h("span", { class: "help" }, "Drag a note onto the canvas to place it. Write new ones in Companion.")),
+      noticeBanner(),
+      S.undo.length
+        ? banner({ kind: "info", title: `${plural(S.undo.length, "note")} deleted`, body: "Figma's undo doesn't cover notes that aren't on the canvas.", link: { label: "Undo", action: "undo" }, dismiss: "dismiss" }, (a) => {
+            if (a === "undo") cmd({ type: "restoreNotes", notes: S.undo });
+            S.undo = [];
+            render();
+            document.getElementById("grp-private")?.focus();
+          })
+        : null,
+      object ? callout(object, null, h("span", { class: "help" }, "Annotate links a note to it.")) : null,
+      ...groups.map((g) => noteGroup(g, object)),
+    ),
+  );
+}
+
+function noteGroup(g: { key: string; name: string; list: CanvasNote[] }, object: string): HTMLElement {
+  const open = !S.closedGroups.has(g.key);
+  const toggle = () => {
+    if (!S.closedGroups.delete(g.key)) S.closedGroups.add(g.key);
+    render();
+  };
+  const n = g.list.length;
+  return h(
+    "section",
+    { class: "note-group" },
+    h(
+      "div",
+      { class: "note-group-head" },
+      listHeading({ id: "grp-" + g.key, text: g.name, count: n, open, controls: "list-" + g.key, onToggle: toggle }),
+      n ? h("button", { type: "button", id: "all-" + g.key, class: "ghost blue", "aria-label": `Delete all ${n} ${g.name.toLowerCase()}`, onclick: () => confirmDeleteAll(g) }, "Delete all") : null,
+    ),
+    open ? h("ul", { class: "notes", id: "list-" + g.key }, ...g.list.map((x) => noteItem(x, g.key, object))) : null,
+  );
+}
+
+function deleteNotes(key: string, list: CanvasNote[]) {
+  S.undo = key === "private" ? list : [];
+  cmd({ type: "deleteNotes", ids: list.map((n) => n.id) });
+  document.getElementById("grp-" + key)?.focus(); // the card's own button is about to go
+}
+function confirmDeleteAll(g: { key: string; list: CanvasNote[] }) {
+  const what = plural(g.list.length, g.key === "annotations" ? "annotation" : "note");
+  dialog(
+    { kind: "warning", title: `Delete ${what}?`, body: g.key === "private" ? "They are removed from your list." : "They are removed from the list and from the canvas, on every page of this file." },
+    [{ label: "Cancel", onClick: () => {} }, { label: "Delete", primary: true, onClick: () => deleteNotes(g.key, g.list) }],
+    () => document.getElementById("grp-" + g.key)?.focus(),
+  );
+}
+
+function noteItem(n: CanvasNote, key: string, object: string): HTMLElement {
+  const name = n.number ? `annotation ${n.number}` : n.title || "note";
+  const tools: HTMLElement[] = [];
+  const place = () => iconBtn("noteAdd", object ? "Add as note" : "Put on canvas", `Put ${name} on the canvas${object ? " as a note" : ""}`, () => cmd({ type: "place", id: n.id }), "put-" + n.id);
+  if (key !== "annotations") {
+    if (object) tools.push(h("button", { type: "button", id: "ann-" + n.id, class: "ghost", "aria-label": `Annotate ${object} with ${name}`, onclick: () => cmd({ type: "annotate", id: n.id }) }, icon("pin", 16, 1.8), "Annotate"));
+    else tools.push(iconBtn("pin", "Select an object on the canvas first", `Annotate an object with ${name}`, null));
+  }
+  if (key === "private") object ? tools.push(place()) : tools.unshift(place());
+  else tools.push(iconBtn("show", "Show on canvas", `Show ${name} on the canvas`, () => cmd({ type: "show", id: n.id }), "show-" + n.id));
+  tools.push(iconBtn("trash", "Delete", `Delete ${name}`, () => deleteNotes(key, [n]), "del-" + n.id));
+  const sel = S.co.sel;
+  const li = h(
+    "li",
+    { class: "note", draggable: "true", "aria-current": "note" in sel && sel.note.id === n.id ? "true" : undefined },
+    h("div", { class: "note-head" }, h("span", { class: "title3" }, n.number ? `${n.number} · ${n.title}`.replace(/ · $/, "") : n.title), ...tools),
+    h("p", { class: "note-t" }, n.text),
+    h("span", { class: "help" }, noteTime(n.createdAt)),
+  );
+  // Figma turns this message into its "drop" event at that point of the canvas (Q-C4).
+  li.ondragend = (e: DragEvent) => {
+    if (e.clientX >= 0 && e.clientY >= 0 && e.clientX <= innerWidth && e.clientY <= innerHeight) return; // let go inside the plugin
+    parent.postMessage({ pluginDrop: { clientX: e.clientX, clientY: e.clientY, items: [{ type: "application/x-spud-note", data: n.id }] } }, "*");
+  };
+  return li;
 }
 
 // ---------- 23 / 24 / 25 settings ----------
@@ -1320,7 +1590,7 @@ function resetSettingsDrafts() {
 }
 
 function vSettings() {
-  return h("div", { class: "screen" }, tabs("settings", switchTab), h("main", { class: "screen-body settings" }, ...settingsBody()));
+  return h("div", { class: "screen" }, tabBar("settings"), h("main", { class: "screen-body settings" }, ...settingsBody()));
 }
 
 function settingsBody(): Node[] {
@@ -1330,13 +1600,105 @@ function settingsBody(): Node[] {
 function settingsSections(): Node[] {
   if (isLocal())
     return [
+      ...documentationSettings(),
+      ...companionSettings(),
       banner(
         { kind: "info", title: "Local mode", body: "Docs are not synced. Download them as .md files when you need them.", link: { label: "Set up GitHub", action: "setupGitHub" } },
         onBannerAction,
       ),
       openSource(),
     ];
-  return [fileSection(), tokenSection(), advancedSection(), openSource()];
+  return [...documentationSettings(), ...companionSettings(), fileSection(), tokenSection(), advancedSection(), openSource()];
+}
+
+function setPrefs(p: Partial<CompanionPrefs>) {
+  S.co.prefs = { ...S.co.prefs, ...p };
+  cmd({ type: "prefs", prefs: S.co.prefs });
+  render();
+}
+function setOptions(o: Partial<CanvasOptions>) {
+  S.co.options = { ...S.co.options, ...o };
+  cmd({ type: "options", options: S.co.options });
+  render();
+}
+/** D6: the switch is personal, the layout belongs to the file. */
+function documentationSettings(): Node[] {
+  return [
+    h(
+      "section",
+      { class: "section" },
+      sectionHeading("Documentation"),
+      h(
+        "div",
+        { class: "option-card" },
+        switchCtl({
+          id: "s-copy",
+          label: "Copy annotated screens into the doc",
+          help: "Each time you annotate something, its screen is also copied into the doc on this page, with the annotation. With several docs, you pick one the first time.",
+          checked: S.co.prefs.copyAnnotated,
+          onChange: (v) => setPrefs({ copyAnnotated: v }),
+        }),
+      ),
+      radioCards({
+        id: "s-layout",
+        label: "Screen layout",
+        selected: S.co.options.layout,
+        options: [
+          { value: "auto", name: "Automatic", desc: "Tall frames get annotations beside them, wide frames below them." },
+          { value: "beside", name: "Beside", desc: "Annotations always in a column on the right." },
+          { value: "below", name: "Below", desc: "Annotations always in a row under the screen." },
+        ],
+        onSelect: (layout) => setOptions({ layout }),
+      }),
+    ),
+  ];
+}
+/** Handoff 05 §8: the switch is personal, numbering and routing belong to the file. */
+function companionSettings(): Node[] {
+  return [
+    h(
+      "section",
+      { class: "section" },
+      sectionHeading("Notes & annotations"),
+      h(
+        "div",
+        { class: "option-card" },
+        switchCtl({
+          id: "s-remove",
+          label: "Remove notes once they are on the canvas",
+          help: "Applies to notes added as annotations and as plain notes. They stay on the canvas, only the list entry goes.",
+          checked: S.co.prefs.removePlaced,
+          onChange: (v) => setPrefs({ removePlaced: v }),
+        }),
+      ),
+      radioCards({
+        id: "s-numbering",
+        label: "Numbering",
+        selected: S.co.options.numbering,
+        options: [
+          { value: "frame", name: "Per frame", desc: "Starts at 1 on every frame." },
+          { value: "page", name: "Per page", desc: "Counts up across the whole page, wherever you annotate." },
+          { value: "colour", name: "Per colour", desc: "Each colour counts on its own: yellow 1, 2, 3, green 1, 2…" },
+        ],
+        onSelect: (numbering) => setOptions({ numbering }),
+      }),
+    ),
+    h(
+      "section",
+      { class: "section" },
+      sectionHeading("Flow arrows"),
+      radioCards({
+        id: "s-routing",
+        label: "Routing",
+        selected: S.co.options.routing,
+        options: [
+          { value: "direct", name: "Direct", desc: "Straight from A to B. Can cross other frames." },
+          { value: "around", name: "Around frames", desc: "Goes around frames, so nothing gets covered." },
+        ],
+        onSelect: (routing) => setOptions({ routing }),
+      }),
+    ),
+  ];
 }
 
 const savedMark = (id: string) => (S.saved === id ? h("span", { class: "saved", "aria-hidden": "true" }, icon("check", 14, 2), "Saved") : null);
@@ -1683,15 +2045,14 @@ const VIEWS: Record<Route, () => Node> = {
   loading: () => h("div", { class: "screen" }),
   splash: vSplash,
   choice: vChoice,
-  need: vNeed,
   account: vAccount,
   repo: vRepo,
   token: vToken,
   connect: vConnect,
   branch: vBranch,
-  saved: vSaved,
   home: vHome,
   companion: vCompanion,
+  notes: vNotes,
   settings: vSettings,
   fileSetUp: vFileSetUp,
   docForm: vDocForm,
@@ -1795,6 +2156,7 @@ async function onBuilt(docs: BuiltPayload[], fileKey: string | undefined): Promi
     S.syncing = false;
     S.refreshing = false;
     render();
+    checkStale();
   }
 }
 
@@ -1906,7 +2268,7 @@ async function downloadZip(): Promise<void> {
   const entries: Record<string, Uint8Array> = {};
   for (const b of S.built) for (const f of b.files) entries[f.path] = f.bytes;
   if (!Object.keys(entries).length) {
-    S.notice = { kind: "info", title: "Nothing to download", body: "Mark a frame as a doc first." };
+    S.notice = { kind: "info", title: "Nothing to download", body: "Create a doc first." };
     return;
   }
   const zip = zipSync(entries, { level: 6 });
@@ -1941,32 +2303,27 @@ window.onmessage = (ev: MessageEvent) => {
         if (sig(S.docs.filter((d) => !d.duplicate)) !== sig(S.built)) startBuild("status");
         else recomputeDiff();
       }
+      document.querySelector("#tab-docs .count")?.replaceChildren(`(${S.docs.length})`);
       if (S.route === "home") render();
       return;
     }
     case "selection":
       S.selection = m.selection;
-      S.counts = m.counts;
       if (S.route === "home" || S.route === "companion") render();
       return;
     case "companion":
-      S.prefs = { ...DEFAULT_COMPANION_PREFS, ...m.prefs };
-      S.notes = m.notes;
-      if (S.route === "home" || S.route === "companion") render();
-      return;
+      return onCompanionState(m.state);
     case "announce":
-      if (S.annPending) {
-        S.annPending = false;
-        S.ann = { ...S.ann, title: "", text: "" }; // the colour stays (§4.2)
-      }
-      if (S.notePending) {
-        S.notes = S.notes.map((n) => (n.id === S.notePending ? { ...n, annotated: true } : n));
-        S.notePending = "";
-        send({ type: "saveNotes", notes: S.notes });
-      }
-      if (m.note) S.flowNote = m.text;
+      S.noteBusy = false;
+      if (m.clear) S.note = { ...S.note, title: "", text: "" }; // the colour stays
+      if (m.note) S.notice = { kind: "info", title: m.note, body: m.text };
       announce(m.text);
-      if (S.route === "companion") render();
+      if (S.route === "companion" || S.route === "notes" || S.route === "home") render();
+      if (m.docs) ((S.docsStale = true), checkStale());
+      if (m.pickDocFor) {
+        const { id, pageId } = m.pickDocFor;
+        pickDoc(S.docs.filter((d) => !d.duplicate && d.pageId === pageId), pageId, (docId) => cmd({ type: "copyAnnotated", docId, id }));
+      }
       return;
     case "progress":
       S.busy = m.text;
@@ -1975,22 +2332,9 @@ window.onmessage = (ev: MessageEvent) => {
     case "built":
       void onBuilt(m.docs, m.fileKey);
       return;
-    case "flowImage": {
-      const url = URL.createObjectURL(new Blob([m.bytes as BlobPart], { type: "image/png" }));
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      const a = h("a", { href: url, download: "spud-flow.png" });
-      document.body.append(a);
-      a.click();
-      a.remove();
-      const body = `${plural(m.count, "object")} in one image${m.scale < 1 ? `, scaled to ${Math.round(m.scale * 100)} % to stay under 4096 px` : ""}.`;
-      S.notice = { kind: "success", title: "Flow image downloaded", body };
-      announce("Flow image downloaded");
-      if (S.route === "companion") render();
-      return;
-    }
     case "error":
-      S.annPending = false;
-      S.notePending = "";
+      S.noteBusy = false;
+      S.frameSent = "";
       if (m.build) {
         S.busy = "";
         S.syncing = false;
@@ -1998,10 +2342,14 @@ window.onmessage = (ev: MessageEvent) => {
         pending = null;
       }
       S.notice = { kind: "error", title: "Something went wrong", body: m.message };
-      if (S.route === "home" || S.route === "companion") render();
+      if (S.route === "home" || S.route === "companion" || S.route === "notes") render();
       return;
   }
 };
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && S.co.picking) cancelPick();
+});
 
 render();
 send({ type: "init" });

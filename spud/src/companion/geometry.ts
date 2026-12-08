@@ -43,6 +43,14 @@ export function placeCard(objectY: number, height: number, column: { y: number; 
   return y;
 }
 
+/** First free spot for a card in an area `width` wide: left to right, then down (Notes section). */
+export function freeSpot(size: { width: number; height: number }, width: number, taken: Rect[]): Point {
+  const PAD = 24;
+  for (let y = PAD; ; y += PAD)
+    for (let x = PAD; x === PAD || x + size.width + PAD <= width; x += size.width + PAD)
+      if (!taken.some((r) => x < r.x + r.width + PAD && r.x < x + size.width + PAD && y < r.y + r.height + PAD && r.y < y + size.height + PAD)) return { x, y };
+}
+
 export const pad2 = (n: number) => String(n).padStart(2, "0");
 
 /**
@@ -55,4 +63,110 @@ export function follow(objPrev: Point, objNow: Point, cardPrev: Point, cardNow: 
   if (same(d.x, 0) && same(d.y, 0)) return null;
   if (same(cardNow.x - cardPrev.x, d.x) && same(cardNow.y - cardPrev.y, d.y)) return null;
   return d;
+}
+
+/** Straight line between the closest sides (Settings: Direct). */
+export function direct(a: Rect, b: Rect): Point[] {
+  const r = route(a, b);
+  return [r[0], r[r.length - 1]];
+}
+
+/** Does the path run through the inside of `r`? Paths here are horizontal/vertical, except centre-to-centre ones. */
+const crosses = (path: Point[], r: Rect): boolean =>
+  path.some((p, i) => {
+    const q = path[i + 1];
+    if (!q) return false;
+    return Math.max(p.x, q.x) > r.x && Math.min(p.x, q.x) < r.x + r.width && Math.max(p.y, q.y) > r.y && Math.min(p.y, q.y) < r.y + r.height;
+  });
+
+/**
+ * Right-angled path from a to b that avoids `frames` (Settings: Around frames). Starts with the plain elbow and
+ * only looks at frames that are actually in the way, so a page full of frames stays cheap.
+ * Falls back to the plain elbow when there is no way round (e.g. frames that overlap a or b).
+ */
+export function around(a: Rect, b: Rect, frames: Rect[]): Point[] {
+  const plain = route(a, b);
+  const apart = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+  if (!apart) return plain;
+  for (const gap of [20, 8, 2]) {
+    const inWay = new Set<Rect>();
+    let path: Point[] | null = plain;
+    while (path) {
+      const hit = frames.filter((f) => !inWay.has(f) && crosses(path!, f));
+      if (!hit.length) return path;
+      for (const f of hit) inWay.add(f);
+      // shortcut: gives up at 40 frames in the way of one arrow (too slow in Figma's sandbox); needs a spatial index beyond that
+      if (inWay.size > 40) return plain;
+      path = search(a, b, [...inWay], gap);
+    }
+  }
+  return plain;
+}
+
+/** Shortest path with few bends (Dijkstra over the lines `gap` beside each rectangle). */
+function search(a: Rect, b: Rect, blocks: Rect[], gap: number): Point[] | null {
+  const sides = (r: Rect) => {
+    const cx = r.x + r.width / 2;
+    const cy = r.y + r.height / 2;
+    return [
+      { at: { x: r.x + r.width, y: cy }, out: { x: r.x + r.width + gap, y: cy }, dir: 0 },
+      { at: { x: r.x, y: cy }, out: { x: r.x - gap, y: cy }, dir: 0 },
+      { at: { x: cx, y: r.y + r.height }, out: { x: cx, y: r.y + r.height + gap }, dir: 1 },
+      { at: { x: cx, y: r.y }, out: { x: cx, y: r.y - gap }, dir: 1 },
+    ];
+  };
+  const from = sides(a);
+  const to = sides(b);
+  const solid = [a, b, ...blocks];
+  const uniq = (v: number[]) => [...new Set(v)].sort((p, q) => p - q);
+  const xs = uniq([...solid.flatMap((r) => [r.x - gap, r.x + r.width + gap]), ...[...from, ...to].map((s) => s.out.x)]);
+  const ys = uniq([...solid.flatMap((r) => [r.y - gap, r.y + r.height + gap]), ...[...from, ...to].map((s) => s.out.y)]);
+  // everything closer than `gap` to a rectangle is blocked; walking exactly on the gap line is fine
+  const padded = solid.map((r) => ({ x: r.x - gap + 0.5, y: r.y - gap + 0.5, width: r.width + 2 * gap - 1, height: r.height + 2 * gap - 1 }));
+  const free = (p: Point, q: Point) => !padded.some((r) => crosses([p, q], r));
+
+  type State = { x: number; y: number; dir: number; cost: number; prev?: State; side: number };
+  const BEND = 60;
+  const best = new Map<string, number>();
+  const open: State[] = [];
+  const push = (s: State) => {
+    const k = `${s.x},${s.y},${s.dir}`;
+    if ((best.get(k) ?? Infinity) <= s.cost) return;
+    best.set(k, s.cost);
+    open.push(s);
+  };
+  from.forEach((s, side) => push({ x: xs.indexOf(s.out.x), y: ys.indexOf(s.out.y), dir: s.dir, cost: 0, side }));
+  let end = null as { s: State; side: number; cost: number } | null;
+  while (open.length) {
+    let i = 0;
+    for (let j = 1; j < open.length; j++) if (open[j].cost < open[i].cost) i = j;
+    const [s] = open.splice(i, 1);
+    if (end && s.cost >= end.cost) break;
+    if (s.cost > best.get(`${s.x},${s.y},${s.dir}`)!) continue;
+    const p = { x: xs[s.x], y: ys[s.y] };
+    if (!free(p, p)) continue;
+    for (const [side, t] of to.entries()) {
+      const cost = s.cost + (t.dir === s.dir ? 0 : BEND);
+      if (t.out.x === p.x && t.out.y === p.y && (!end || cost < end.cost)) end = { s, side, cost };
+    }
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const x = s.x + dx;
+      const y = s.y + dy;
+      if (x < 0 || y < 0 || x >= xs.length || y >= ys.length) continue;
+      const q = { x: xs[x], y: ys[y] };
+      const dir = dx ? 0 : 1;
+      if (free(p, q)) push({ x, y, dir, side: s.side, prev: s, cost: s.cost + Math.abs(q.x - p.x) + Math.abs(q.y - p.y) + (dir === s.dir ? 0 : BEND) });
+    }
+  }
+  if (!end) return null;
+  const { s: last, side } = end;
+  const pts: Point[] = [to[side].at];
+  for (let s: State | undefined = last; s; s = s.prev) pts.unshift({ x: xs[s.x], y: ys[s.y] });
+  pts.unshift(from[last.side].at);
+  // corners only
+  return pts.filter((p, i) => {
+    const l = pts[i - 1];
+    const n = pts[i + 1];
+    return !l || !n || !((l.x === p.x && p.x === n.x) || (l.y === p.y && p.y === n.y));
+  });
 }

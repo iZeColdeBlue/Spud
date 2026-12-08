@@ -54,6 +54,8 @@ function renderBlock(block: Block, model: DocModel, opts: RenderOptions, assets:
     }
     case "table":
       return table(block.rows);
+    case "notes":
+      return block.notes.map((n) => titled("- ", n)).join("\n");
   }
 }
 
@@ -72,14 +74,13 @@ function table(rows: string[][]): string {
 
 /** Under a Screen section's image (HANDOFF-04 §6.5): "1. **Title**: text", numbered as on the canvas. */
 function annotationList(list: Annotation[]): string {
-  return list
-    .map((a, i) => {
-      const n = parseInt(a.n, 10) || i + 1;
-      const text = a.text.trim().split(/\r\n|\n|\r/).map((l) => escapeText(l.trim())).join("\n   ");
-      const title = a.title.trim() ? `**${escapeText(a.title.trim())}**` : "";
-      return `${n}. ` + (title && text ? `${title}: ${text}` : title || text);
-    })
-    .join("\n");
+  return list.map((a, i) => titled(`${parseInt(a.n, 10) || i + 1}. `, a)).join("\n");
+}
+/** List item "**Title**: text"; more lines are indented, so they stay in the item. */
+function titled(marker: string, a: { title: string; text: string }): string {
+  const text = a.text.trim().split(/\r\n|\n|\r/).map((l) => escapeText(l.trim())).join("\n   ");
+  const title = a.title.trim() ? `**${escapeText(a.title.trim())}**` : "";
+  return marker + (title && text ? `${title}: ${text}` : title || text);
 }
 
 /** Under an image: the table alone. At the end of the doc (objects outside any image): with a heading. */

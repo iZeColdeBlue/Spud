@@ -22,6 +22,9 @@ You need the **Figma desktop app**. Development plugins do not run in the browse
 Keep the `Spud` folder where it is. Figma loads the plugin from there, so moving or deleting it breaks the
 plugin.
 
+**Updating:** if you share Figma files with others, everyone should update Spud before anyone opens a shared
+file with the new version. Older versions can't see the updated annotations and would sync docs without them.
+
 ## For developers
 
 The plugin source lives in [`spud/`](spud/README.md). The release zip contains the built files; if you

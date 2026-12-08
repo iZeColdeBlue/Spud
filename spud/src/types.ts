@@ -22,7 +22,12 @@ export type Block =
       annotationList?: boolean;
     }
   /** first row is the header */
-  | { type: "table"; rows: string[][] };
+  | { type: "table"; rows: string[][] }
+  /** Notes section (handoff 05 §7.2) */
+  | { type: "notes"; notes: { title: string; text: string }[] };
+
+/** The building blocks of a doc (handoff 05 §7.2). */
+export type SectionType = "table" | "screen" | "before-after" | "flow" | "notes" | "text";
 
 /** A Companion annotation on an object inside the Doc frame; `n` is its canvas number, e.g. "01". */
 export type Annotation = {

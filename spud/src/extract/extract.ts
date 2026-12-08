@@ -26,6 +26,7 @@ export function extractDoc(root: NodeLike, meta: ExtractMeta): DocModel {
     else if (it.kind === "text") pushTextBlocks(blocks, it.node, sizes);
     else if (it.kind === "heading") blocks.push({ type: "heading", level: it.level, spans: [{ text: textOf(it.node).trim() }] });
     else if (it.kind === "body") pushTextBlocks(blocks, it.node, NO_HEADINGS);
+    else if (it.kind === "notes") blocks.push({ type: "notes", notes: it.notes });
     else blocks.push(tableBlock(it.node));
   }
   if (root.details) addDetails(blocks, root.details);
@@ -52,12 +53,28 @@ const NO_HEADINGS = { body: 0, larger: [] as number[] };
 const textOf = (n: NodeLike): string => (n.segments ?? []).map((s) => s.text).join("");
 const flatten = (n: NodeLike): NodeLike[] => [n, ...(n.children ?? []).flatMap(flatten)];
 
-/** Left out of the file (Q-D4): a Screen with an empty slot, or a section whose placeholders are all untouched. */
+const untouched = (n: NodeLike) => n.placeholder !== undefined && textOf(n).trim() === n.placeholder;
+const filled = (n: NodeLike) => flatten(n).some((x) => ["slot", "flow", "notes"].includes(x.role ?? "") && x.children?.length);
+
+/** Left out of the file (Q-D4): nothing in its slots, or a section whose placeholders are all untouched. */
 function placeholderOnly(section: NodeLike): boolean {
-  const nodes = flatten(section);
-  if (section.section === "screen") return !nodes.some((n) => n.role === "slot" && n.children?.length);
-  const ph = nodes.filter((n) => n.placeholder !== undefined);
-  return ph.length > 0 && ph.every((n) => textOf(n).trim() === n.placeholder);
+  if (section.section !== "table" && section.section !== "text") return !filled(section);
+  const ph = flatten(section).filter((n) => n.placeholder !== undefined);
+  return ph.length > 0 && ph.every(untouched);
+}
+
+/** Notes section: cards and typed text in reading order (Q-C6: rows top to bottom, left to right); anything without text is an image. */
+function noteItems(area: NodeLike): Item[] {
+  const notes: { title: string; text: string }[] = [];
+  const images: Item[] = [];
+  for (const n of orderChildren(area)) {
+    if (isSkipped(n)) continue;
+    const text = n.note ? "" : flatten(n).filter((x) => x.type === "TEXT" && !isSkipped(x)).map(textOf).join("\n").trim();
+    if (n.note) notes.push(n.note);
+    else if (text) notes.push({ title: "", text });
+    else if (n.type !== "TEXT") images.push({ kind: "image", node: n });
+  }
+  return [...(notes.length ? [{ kind: "notes" as const, notes }] : []), ...images];
 }
 
 /** Rows = the table's children in order, cells = each row's text, placeholders kept as typed (Q-D5). */
@@ -72,21 +89,22 @@ function tableBlock(table: NodeLike): Block {
 export const WHAT = "What are we changing?";
 export const WHY = "Why are we changing it?";
 
-/** Mark-as-doc details (§7, Q-D9): description and issues under the title, What/Why at the end. */
+/** Mark-as-doc details (§7, Q-D9): description and issues under the title, additional information at the end. */
 function addDetails(blocks: Block[], d: NonNullable<NodeLike["details"]>): void {
   const top: Block[] = mdToBlocks(d.description);
   if (d.issues.length) top.push({ type: "table", rows: [["Link", "URL"], ...d.issues.map((i) => ["Issue", i])] });
   blocks.splice(blocks[0]?.type === "heading" && blocks[0].level === 1 ? 1 : 0, 0, ...top);
-  for (const [q, md] of [[WHAT, d.what], [WHY, d.why]] as const)
-    if (md.trim()) blocks.push({ type: "heading", level: 2, spans: [{ text: q }] }, ...mdToBlocks(md));
+  for (const { title, text } of d.info)
+    if (text.trim()) blocks.push(...(title.trim() ? [{ type: "heading" as const, level: 2 as const, spans: [{ text: title.trim() }] }] : []), ...mdToBlocks(text));
 }
 
 // ---------- reading order & container flattening ----------
 
 type Item =
   | { kind: "text" | "body" | "table"; node: NodeLike }
-  | { kind: "image"; node: NodeLike; /** Screen slot: "<doc title> screen <n>" */ alt?: string }
-  | { kind: "heading"; level: 1 | 2; node: NodeLike };
+  | { kind: "image"; node: NodeLike; /** Screen slot: "<doc title> screen <n>"; Flow: the screen's name */ alt?: string }
+  | { kind: "notes"; notes: { title: string; text: string }[] }
+  | { kind: "heading"; level: 1 | 2 | 3; node: NodeLike };
 type Ctx = { title: string; screens: number };
 
 function collectItems(container: NodeLike, ctx: Ctx): Item[] {
@@ -102,19 +120,31 @@ function collectItems(container: NodeLike, ctx: Ctx): Item[] {
         out.push({ kind: "heading", level: 1, node: child });
         continue;
       case "heading":
-        out.push({ kind: "heading", level: 2, node: child });
+        if (!untouched(child)) out.push({ kind: "heading", level: 2, node: child });
         continue;
       case "description":
       case "what":
       case "why":
       case "body":
-        out.push({ kind: "body", node: child });
+        if (!untouched(child)) out.push({ kind: "body", node: child });
         continue;
       case "table":
         out.push({ kind: "table", node: child });
         continue;
       case "slot":
         if (child.children?.length) out.push({ kind: "image", node: child, alt: `${ctx.title} screen ${++ctx.screens}` });
+        continue;
+      case "compare": // Before / After with its slot; left out while the slot is empty
+        if (filled(child)) out.push(...collectItems(child, ctx));
+        continue;
+      case "label":
+        out.push({ kind: "heading", level: 3, node: child });
+        continue;
+      case "flow":
+        for (const n of orderChildren(child)) if (!isSkipped(n)) out.push({ kind: "image", node: n, alt: n.name });
+        continue;
+      case "notes":
+        out.push(...noteItems(child));
         continue;
       case "annotations":
         continue; // its cards come out as the list under the screen

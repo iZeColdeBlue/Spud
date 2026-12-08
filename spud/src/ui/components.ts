@@ -45,6 +45,16 @@ const PATHS = {
   reload: "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",
   tick: "M5 12.5l4.5 4.5L19 7.5",
   link: "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7",
+  pin: "M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z",
+  noteAdd: "M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3zM12 7.5v9M7.5 12h9",
+  show: "M12 19a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM12 2v4M12 18v4M2 12h4M18 12h4",
+  unlink: "m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71M5.17 11.75l-1.71 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71M8 2v3M2 8h3M16 19v3M19 16h3",
+  /** a frame; drawn dashed by ui.css */
+  dashed: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+  kindNote: "M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z",
+  kindAnnotation: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 8v8",
+  /** filled by ui.css */
+  gear: "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 8.75a3.25 3.25 0 1 0 0 6.5 3.25 3.25 0 1 0 0-6.5z",
   github:
     "M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21",
 } as const;
@@ -61,7 +71,7 @@ export type IconName = keyof typeof PATHS | "done" | "missing";
 const NS = "http://www.w3.org/2000/svg";
 export function icon(name: IconName, size = 16, stroke = 1.8, extraClass = ""): SVGSVGElement {
   const svg = document.createElementNS(NS, "svg");
-  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: "0 0 24 24", "aria-hidden": "true", class: `icon ${extraClass}`.trim() }))
+  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: "0 0 24 24", "aria-hidden": "true", class: `icon i-${name} ${extraClass}`.trim() }))
     svg.setAttribute(k, String(v));
   if (name === "done" || name === "missing") {
     svg.innerHTML =
@@ -106,7 +116,6 @@ function button(cls: string, label: string, o: BtnOpts = {}): HTMLButtonElement 
 }
 export const primaryBtn = (label: string, o?: BtnOpts) => button("btn-primary", label, o);
 export const secondaryBtn = (label: string, o?: BtnOpts) => button("btn-secondary", label, o);
-export const inlineBtn = (label: string, o?: BtnOpts) => button("btn-inline", label, o);
 
 /** Toggle the disabled look and behaviour of a primary button in place (keeps focus elsewhere intact). */
 export function setDisabled(b: HTMLElement, disabled: boolean): void {
@@ -242,7 +251,7 @@ export function dialog(m: { kind: BannerModel["kind"]; title: string; body: Chil
     scrim.remove();
     if (restoreFocus) restoreFocus();
     else if (prev && document.contains(prev)) prev.focus();
-    else document.querySelector<HTMLElement>(".tab[aria-current], h1")?.focus(); // trigger was re-rendered away
+    else document.querySelector<HTMLElement>('.tab[aria-selected="true"], h1')?.focus(); // trigger was re-rendered away
   }
   return close;
 }
@@ -261,11 +270,29 @@ export function progressHeader(n: number): HTMLDivElement {
   );
 }
 
-export type Tab = "docs" | "companion" | "settings";
-export function tabs(active: Tab, go: (t: Tab) => void): HTMLDivElement {
-  const tab = (t: Tab, label: string) =>
-    h("button", { type: "button", class: "tab", id: "tab-" + t, "aria-current": active === t ? "page" : undefined, onclick: () => go(t) }, label);
-  return h("div", { class: "tabs-hdr" }, h("nav", { class: "tabs", "aria-label": "Sections" }, tab("docs", "Docs"), tab("companion", "Companion"), tab("settings", "Settings")));
+const TABS = ["companion", "notes", "docs", "settings"] as const;
+export type Tab = (typeof TABS)[number];
+/** Companion · Notes (n) · Docs (n) · gear. Arrow keys move between tabs (roving tabindex). */
+export function tabs(active: Tab, notes: number, docs: number, go: (t: Tab) => void): HTMLDivElement {
+  const tab = (t: Tab, ...label: Child[]) => {
+    const on = active === t;
+    const gear = t === "settings";
+    const b = h(
+      "button",
+      { type: "button", role: "tab", class: gear ? "tab gear" : "tab", id: "tab-" + t, "aria-selected": String(on), tabindex: on ? "0" : "-1", "aria-label": gear ? "Settings" : undefined, title: gear ? "Settings" : undefined, onclick: () => go(t) },
+      ...label,
+    );
+    b.onkeydown = (e: KeyboardEvent) => {
+      const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (d) (e.preventDefault(), go(TABS[(TABS.indexOf(t) + d + TABS.length) % TABS.length]));
+    };
+    return b;
+  };
+  return h(
+    "div",
+    { class: "tabs-hdr" },
+    h("div", { class: "tabs", role: "tablist", "aria-label": "Plugin sections" }, tab("companion", "Companion"), tab("notes", "Notes", h("span", { class: "count" }, `(${notes})`)), tab("docs", "Docs", h("span", { class: "count" }, `(${docs})`)), tab("settings", icon("gear", 18))),
+  );
 }
 
 /** `##` (screen) or `###` (setup step) heading. tabindex -1 so focus can move here after a screen change. */
@@ -365,7 +392,7 @@ export function screen(parts: { header?: Node; body: Child[]; bodyTop?: boolean;
 
 // ---------- round 3 (handoff 03 §3): switch, collapsible card, colour picker, note card ----------
 /** Switch with a clickable label as its accessible name. Native button: Space/Enter toggle. */
-export function switchCtl(o: { id: string; label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }): HTMLDivElement {
+export function switchCtl(o: { id: string; label: string; help?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }): HTMLDivElement {
   const toggle = () => !o.disabled && o.onChange(!o.checked);
   return h(
     "div",
@@ -379,14 +406,14 @@ export function switchCtl(o: { id: string; label: string; hint?: string; checked
         class: "switch",
         "aria-checked": String(o.checked),
         "aria-labelledby": o.id + "-l",
+        "aria-describedby": o.help ? o.id + "-help" : undefined,
         "aria-disabled": o.disabled ? "true" : undefined,
         tabindex: o.disabled ? "-1" : undefined,
         onclick: toggle,
       },
       h("span", { class: "thumb", "aria-hidden": "true" }),
     ),
-    h("span", { class: "switch-l", id: o.id + "-l", onclick: toggle }, o.label),
-    o.hint ? h("span", { class: "switch-hint" }, o.hint) : null,
+    h("span", { class: "switch-t" }, h("span", { class: "switch-l", id: o.id + "-l", onclick: toggle }, o.label), o.help ? h("span", { class: "help", id: o.id + "-help" }, o.help) : null),
   );
 }
 
@@ -410,22 +437,22 @@ export function collapsibleCard(o: { id: string; title: string; open: boolean; o
   );
 }
 
-/** `### Title` list heading that collapses the list below it. */
-export function listHeading(o: { id: string; text: string; open: boolean; controls: string; onToggle: () => void }): HTMLHeadingElement {
+/** `### Title` list heading that collapses what is below it. */
+export function listHeading(o: { id: string; text: string; count?: number; optional?: boolean; open: boolean; controls: string; onToggle: () => void }): HTMLHeadingElement {
   return h(
     "h2",
     { class: "list-h" },
     h(
       "button",
       { type: "button", id: o.id, class: "list-toggle", "aria-expanded": String(o.open), "aria-controls": o.controls, onclick: o.onToggle },
-      h("span", { class: "h2" }, h("span", { class: "marker", "aria-hidden": "true" }, "### "), o.text),
+      h("span", { class: "h2" }, h("span", { class: "marker", "aria-hidden": "true" }, "### "), `${o.text} `, o.count !== undefined ? h("span", { class: "count" }, `(${o.count})`) : null, o.optional ? h("span", { class: "opt" }, "(optional)") : null),
       icon(o.open ? "chevronUp" : "chevronDown", 16, 1.8),
     ),
   );
 }
 
 /** Radio group of the six annotation colours; arrow keys move the selection (roving tabindex). */
-export function colorPicker(o: { id: string; selected: string; onSelect: (name: string) => void }): HTMLDivElement {
+export function colorPicker(o: { id: string; label: string; selected: string; onSelect: (name: string) => void }): HTMLDivElement {
   const names = ANNOTATION_COLORS.map((c) => c.name);
   const pickAt = (i: number) => {
     const name = names[(i + names.length) % names.length];
@@ -435,7 +462,7 @@ export function colorPicker(o: { id: string; selected: string; onSelect: (name: 
   return h(
     "div",
     { class: "field" },
-    h("span", { class: "field-l", id: o.id + "-l" }, "Color"),
+    h("span", { class: "field-l", id: o.id + "-l" }, o.label),
     h(
       "div",
       { role: "radiogroup", "aria-labelledby": o.id + "-l", class: "swatches" },
@@ -452,32 +479,56 @@ export function colorPicker(o: { id: string; selected: string; onSelect: (name: 
         };
         return b;
       }),
+      h("span", { class: "swatch-name", "aria-hidden": "true" }, o.selected),
     ),
   );
 }
+
+/** Radio group of option cards, amber when selected; arrow keys move the selection. */
+export function radioCards<T extends string>(o: { id: string; label: string; selected: T; options: { value: T; name: string; desc: string }[]; onSelect: (v: T) => void }): HTMLDivElement {
+  const pickAt = (i: number) => {
+    const { value } = o.options[(i + o.options.length) % o.options.length];
+    o.onSelect(value);
+    document.getElementById(`${o.id}-${value}`)?.focus();
+  };
+  return h(
+    "div",
+    { class: "field" },
+    h("span", { class: "field-l", id: o.id + "-l" }, o.label),
+    h(
+      "div",
+      { role: "radiogroup", "aria-labelledby": o.id + "-l", class: "radio-cards" },
+      ...o.options.map((x, i) => {
+        const on = x.value === o.selected;
+        const b = h(
+          "button",
+          { type: "button", role: "radio", id: `${o.id}-${x.value}`, class: "option-card", "aria-checked": String(on), tabindex: on ? "0" : "-1", onclick: () => pickAt(i) },
+          h("span", { class: "radio-dot", "aria-hidden": "true" }),
+          h("span", { class: "switch-t" }, h("b", {}, x.name), h("span", { class: "help" }, x.desc)),
+        );
+        b.onkeydown = (e: KeyboardEvent) => {
+          const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+          if (d) (e.preventDefault(), pickAt(i + d));
+        };
+        return b;
+      }),
+    ),
+  );
+}
+
+/** Checkbox in a card, with a one-line explanation. */
+export function checkCard(o: { id: string; name: string; desc: string; checked: boolean; onChange: (v: boolean) => void }): HTMLLabelElement {
+  const box = h("input", { id: o.id, type: "checkbox", checked: o.checked, "aria-describedby": o.id + "-help" });
+  box.onchange = () => o.onChange(box.checked);
+  return h("label", { class: "option-card check" }, box, h("span", { class: "switch-t" }, h("b", {}, o.name), h("span", { class: "help", id: o.id + "-help" }, o.desc)));
+}
+
+/** 32px ghost icon button; `title` is the tooltip. Without onClick it is disabled and the tooltip says why. */
+export const iconBtn = (name: IconName, title: string, label: string, onClick: (() => void) | null, id?: string) =>
+  h("button", { type: "button", id, class: "ghost icon-only", title, "aria-label": label, "aria-disabled": onClick ? undefined : "true", tabindex: onClick ? undefined : "-1", onclick: onClick }, icon(name, 16, 1.8));
 
 export function textArea(o: { id: string; value: string; placeholder: string; height: number; label?: string; describedBy?: string; onInput: (v: string) => void }): HTMLTextAreaElement {
   const t = h("textarea", { id: o.id, class: "area", value: o.value, placeholder: o.placeholder, style: `height:${o.height}px`, "aria-label": o.label, "aria-describedby": o.describedBy });
   t.oninput = () => o.onInput(t.value);
   return t;
 }
-
-/** Note card: date/time, then "Annotated" marker + delete icon button on the right, text, optional full-width action. */
-export const noteCard = (o: { id: string; when: string; text: string; annotated: boolean; onDelete: () => void; action?: HTMLElement }) =>
-  h(
-    "li",
-    { class: "note" },
-    h(
-      "div",
-      { class: "note-head" },
-      h("span", { class: "label" }, o.when),
-      h(
-        "span",
-        { class: "note-tools" },
-        o.annotated ? h("span", { class: "note-mark" }, icon("link", 14, 1.8), "Annotated") : null,
-        h("button", { type: "button", id: "del-" + o.id, class: "icon-btn", "aria-label": `Delete note from ${o.when}`, title: "Delete note", onclick: o.onDelete }, icon("trash", 16, 1.8)),
-      ),
-    ),
-    h("p", { class: "note-t" }, o.text),
-    o.action ?? null,
-  );

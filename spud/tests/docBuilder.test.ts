@@ -10,7 +10,7 @@ import { frame, resetIds, seg, shape, text } from "./helpers/fakeNodes";
 beforeEach(resetIds);
 const tagged = (n: NodeLike, o: Partial<NodeLike>): NodeLike => ({ ...n, ...o });
 const t = (s: string, o: Partial<NodeLike> = {}) => tagged(text("T", [seg(s)]), o);
-const sec = (type: "table" | "screen" | "text", kids: NodeLike[]) => tagged(frame(type, kids, { layout: "VERTICAL" }), { section: type });
+const sec = (type: NonNullable<NodeLike["section"]>, kids: NodeLike[]) => tagged(frame(type, kids, { layout: "VERTICAL" }), { section: type });
 const row = (a: string, b: string, ph?: string) => frame("row", [frame("c", [t(a)], { paint: true }), frame("c", [t(b, ph ? { placeholder: ph } : {})], { paint: true })], { layout: "HORIZONTAL", paint: true });
 const table = (...rows: NodeLike[]) => sec("table", [tagged(frame("Table", rows, { layout: "VERTICAL" }), { role: "table" })]);
 const screen = (content: NodeLike[]) => sec("screen", [frame("Screen", [tagged(frame("slot", content, { id: "SLOT" }), { role: "slot" }), tagged(frame("col", []), { role: "annotations" })], { layout: "HORIZONTAL" })]);
@@ -67,6 +67,24 @@ describe("doc frame export (§6.5)", () => {
     expect(md(root)).toContain("![Pay screen 1](assets/x/SLOT.png)\n\n1. **CTA**: Disabled until valid\n2. Errors inline");
   });
 
+  it("before and after, flow and notes; empty parts and untouched headings are left out (handoff 05 §7.2)", () => {
+    const slot = (id: string, kids: NodeLike[]) => tagged(frame("slot", kids, { id }), { role: "slot" });
+    const col = (label: string, s: NodeLike) => tagged(frame(label, [t(label, { role: "label" }), s], { layout: "VERTICAL" }), { role: "compare" });
+    const area = (role: string, kids: NodeLike[]) => tagged(frame(role, kids), { role });
+    const doc = frame("D", [
+      t("D", { role: "title" }),
+      sec("screen", [t("[Screen name]", { role: "heading", placeholder: "[Screen name]" }), slot("S", [shape("x")])]),
+      sec("before-after", [t("Error", { role: "heading" }), frame("row", [col("Before", slot("B", [shape("x")])), col("After", slot("A", []))], { layout: "HORIZONTAL" })]),
+      sec("flow", [t("Flow", { role: "heading" }), area("flow", [tagged(shape("Pay"), { id: "P", x: 500 }), tagged(shape("Cart"), { id: "C" })])]),
+      sec("flow", [t("Empty", { role: "heading" }), area("flow", [])]),
+      sec("notes", [t("Notes", { role: "heading" }), area("notes", [t("typed", { y: 300 }), tagged(shape("card", { y: 10 }), { note: { title: "Note 05", text: "a\nb" } }), tagged(shape("pic", { y: 600 }), { id: "I" })])]),
+      sec("notes", [t("Empty", { role: "heading" }), area("notes", [])]),
+    ], { layout: "VERTICAL" });
+    expect(md(doc)).toBe(
+      "\n# D\n\n![D screen 1](assets/x/S.png)\n\n## Error\n\n### Before\n\n![D screen 2](assets/x/B.png)\n\n## Flow\n\n![Cart](assets/x/C.png)\n\n![Pay](assets/x/P.png)\n\n## Notes\n\n- **Note 05**: a\n   b\n- typed\n\n![pic](assets/x/I.png)\n",
+    );
+  });
+
   it("title and section headings stay headings even in a mono font, and body text never becomes one", () => {
     const doc = frame("D", [t("D", { role: "title" }), sec("text", [tagged(text("H", [seg("Why", { fontFamily: "Red Hat Mono", fontSize: 24 })]), { role: "heading" }), tagged(text("B", [seg("Big", { fontSize: 60 })]), { role: "body" })])]);
     expect(md(doc)).toBe("\n# D\n\n## Why\n\nBig\n");
@@ -79,8 +97,8 @@ describe("doc frame export (§6.5)", () => {
 });
 
 describe("Mark-as-doc details (§7, Q-D9)", () => {
-  it("description and issues under the title, What/Why at the end; the frame is untouched", () => {
-    const root = { ...frame("D", [text("T", [seg("Title", { fontSize: 32 })]), text("B", [seg("Body text here")], { y: 50 })]), details: { description: "About it.", issues: ["a/1", "a/2"], what: "- one\n- two", why: "" } };
+  it("description and issues under the title, additional information at the end; the frame is untouched", () => {
+    const root = { ...frame("D", [text("T", [seg("Title", { fontSize: 32 })]), text("B", [seg("Body text here")], { y: 50 })]), details: { description: "About it.", issues: ["a/1", "a/2"], info: [{ title: "What are we changing?", text: "- one\n- two" }, { title: "Only a title", text: "" }] } };
     expect(md(root)).toBe("\n# Title\n\nAbout it.\n\n| Link | URL |\n| --- | --- |\n| Issue | a/1 |\n| Issue | a/2 |\n\nBody text here\n\n## What are we changing?\n\n- one\n- two\n");
   });
 });

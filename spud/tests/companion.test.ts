@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { pad2, route, placeCard, follow, CARD_GAP_Y } from "../src/companion/geometry";
+import { around, pad2, route, placeCard, follow, CARD_GAP_Y, type Rect } from "../src/companion/geometry";
 import { ANNOTATION_COLORS, colorByName } from "../src/companion/colors";
+import { nextNumber, nextTitle } from "../src/companion/notes";
 import { noteTime } from "../src/ui/logic";
 
 const R = (x: number, y: number, width = 100, height = 100) => ({ x, y, width, height });
@@ -63,6 +64,36 @@ describe("annotation colours", () => {
 
 describe("note time", () => {
   it("formats like the note card: 29.11.2026 - 10:37", () => {
-    expect(noteTime(new Date(2026, 10, 29, 10, 37).toISOString())).toBe("29.11.2026 - 10:37");
+    expect(noteTime(new Date(2026, 10, 29, 10, 37).toISOString(), new Date(2026, 11, 7))).toBe("29.11.2026 - 10:37");
+    expect(noteTime(new Date(2026, 11, 7, 9, 5).toISOString(), new Date(2026, 11, 7))).toBe("Today, 09:05");
   });
+});
+
+describe("Around frames routing (handoff 05 §5.3)", () => {
+  const inside = (p: { x: number; y: number }[], r: ReturnType<typeof R>) =>
+    p.slice(1).some((q, i) => Math.max(p[i].x, q.x) > r.x && Math.min(p[i].x, q.x) < r.x + r.width && Math.max(p[i].y, q.y) > r.y && Math.min(p[i].y, q.y) < r.y + r.height);
+  it("is the plain elbow when nothing is in the way", () => expect(around(R(0, 0), R(300, 50), [R(0, 500)])).toEqual(route(R(0, 0), R(300, 50))));
+  it("goes round a frame in between, at right angles, starting and ending on the two objects", () => {
+    const wall = R(200, -200, 100, 500);
+    const p = around(R(0, 0), R(400, 0), [wall, R(150, -300, 400, 60)]);
+    expect([wall, R(0, 0), R(400, 0)].map((r) => inside(p, r))).toEqual([false, false, false]);
+    expect(p.slice(1).every((q, i) => q.x === p[i].x || q.y === p[i].y)).toBe(true);
+  });
+  it("falls back to the elbow when there is no way round, and copes with a busy page", () => {
+    expect(around(R(0, 0), R(400, 0), [R(-500, -500, 2000, 2000)])).toEqual(route(R(0, 0), R(400, 0)));
+    const grid = (n: number) => Array.from({ length: n * n }, (_, i) => R((i % n) * 150, Math.floor(i / n) * 150));
+    const corners = (g: Rect[]) => around(g[0], g[g.length - 1], g.slice(1, -1));
+    expect(grid(8).some((r) => inside(corners(grid(8)), r))).toBe(false);
+    expect(corners(grid(20))).toEqual(route(grid(20)[0], grid(20)[399])); // over the limit
+  });
+});
+
+describe("numbers and default titles (handoff 05 §5.2)", () => {
+  it("counts per frame, page or colour", () => {
+    const used = [{ number: 1, frame: "a", colour: "Yellow" }, { number: 4, frame: "b", colour: "Cyan" }];
+    const at = { frame: "a", colour: "Cyan" };
+    expect((["frame", "page", "colour"] as const).map((by) => nextNumber(by, used, at))).toEqual([2, 5, 5]);
+    expect(nextNumber("colour", used, { frame: "b", colour: "Green" })).toBe(1);
+  });
+  it("Note 01, then one above the highest", () => expect([nextTitle([]), nextTitle(["Note 04", "Error copy"])]).toEqual(["Note 01", "Note 05"]));
 });

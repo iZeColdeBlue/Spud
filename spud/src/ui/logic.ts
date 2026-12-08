@@ -118,9 +118,10 @@ export function expiryBanner(expires: Date | undefined, now = Date.now()): Banne
   };
 }
 
-/** Note date/time as on the note card: `29.11.2026 - 10:37` (local time). */
-export function noteTime(iso: string): string {
+/** Note date/time as on the note card: `Today, 12:19`, else `29.11.2026 - 10:37` (local time). */
+export function noteTime(iso: string, now = new Date()): string {
   const d = new Date(iso);
   const p = (n: number) => String(n).padStart(2, "0");
+  if (d.toDateString() === now.toDateString()) return `Today, ${p(d.getHours())}:${p(d.getMinutes())}`;
   return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} - ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
