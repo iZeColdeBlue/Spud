@@ -41,6 +41,29 @@ async function annotate(n: Node, text: string) {
   return run({ type: "annotate", note: { title: "T", text, colour: "Cyan" } });
 }
 
+describe("doc list", () => {
+  it("is refreshed when a doc is deleted on the canvas or comes back with undo, not for other objects", async () => {
+    const node = docNode(await newDoc());
+    const { n: other } = screen("Payment", 375, 800);
+    let docs = await host.listDocs();
+    let calls = 0;
+    host.onDocsChange(() => docs, () => void calls++);
+    const changed = (type: string) => f.on.documentchange({ documentChanges: [{ type }] });
+    other.remove();
+    await changed("DELETE");
+    expect(calls).toBe(0);
+    node.remove();
+    await changed("DELETE");
+    expect(calls).toBe(1);
+    docs = await host.listDocs();
+    expect(docs).toEqual([]);
+    node.removed = false;
+    f.page.appendChild(node); // undo
+    await changed("CREATE");
+    expect(calls).toBe(2);
+  });
+});
+
 describe("Add to documentation", () => {
   it("copies a frame with its annotations into the empty Screen section; the original stays; a second time adds a second copy", async () => {
     const { n, b } = screen("Payment", 375, 800);

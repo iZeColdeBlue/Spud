@@ -48,6 +48,9 @@ describe("architecture rules", () => {
     const m = JSON.parse(readFileSync("manifest.json", "utf8"));
     expect(m.networkAccess.allowedDomains).toEqual(["https://api.github.com"]);
   });
+  it("onkeydown handlers have a { } body: an arrow returning false cancels the key, so nothing can be typed", () => {
+    for (const f of src) expect(read(f), rel(f)).not.toMatch(/onkeydown\s*[=:]\s*\([^)]*\)\s*=>\s*[^{\s]/);
+  });
   it("no forbidden APIs: REST API, MCP, dev-mode usage", () => {
     for (const f of src) expect(read(f), rel(f)).not.toMatch(/api\.figma\.com|devResources|getDevResources|mcp/i);
   });

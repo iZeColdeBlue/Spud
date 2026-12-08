@@ -32,6 +32,8 @@ export type UserConfig = {
   noticeDismissed: boolean;
   /** "Edit your docs freely" was dismissed for this file (handoff 05 §6.5) */
   docTipDismissed: boolean;
+  /** "No repository connected" was dismissed for this file */
+  noRepoDismissed: boolean;
 };
 
 export const DEFAULT_USER_CONFIG: UserConfig = {
@@ -42,6 +44,7 @@ export const DEFAULT_USER_CONFIG: UserConfig = {
   folderOverride: "",
   noticeDismissed: false,
   docTipDismissed: false,
+  noRepoDismissed: false,
 };
 
 export type DocInfo = {
@@ -96,8 +99,12 @@ export type CompanionPrefs = {
   removePlaced: boolean;
   /** Settings: annotating something also copies its screen into the doc on this page */
   copyAnnotated: boolean;
+  /** the "Nothing selected on canvas" hint was shown; true by default, so nothing shows before the prefs are loaded */
+  hintSeen: boolean;
+  /** Shift-clicking objects draws arrows between them; stays on until the person turns it off */
+  autoConnect: boolean;
 };
-export const DEFAULT_COMPANION_PREFS: CompanionPrefs = { flowColor: "Yellow", removePlaced: false, copyAnnotated: false };
+export const DEFAULT_COMPANION_PREFS: CompanionPrefs = { flowColor: "Yellow", removePlaced: false, copyAnnotated: false, hintSeen: true, autoConnect: false };
 
 /** Per Figma file, shared: two people with different settings would otherwise redraw each other's arrows. */
 export type CanvasOptions = { numbering: Numbering; routing: Routing; /** where a Screen section's annotations go */ layout: ScreenLayout };
@@ -112,7 +119,8 @@ export type LinkedObject = { id: string; name: string };
 /** What is selected on the canvas, as Companion sees it (handoff 05 §3.1). */
 export type CompanionSel =
   | { kind: "none" }
-  | { kind: "many" }
+  /** `count`: without notes, arrows and the like */
+  | { kind: "many"; count: number }
   | { kind: "object"; id: string; name: string }
   | { kind: "annotation"; note: Note; number: number; links: LinkedObject[] }
   | { kind: "note"; note: Note }
@@ -128,13 +136,13 @@ export type CompanionState = {
   /** while picking: the object or note the pick started from */
   sel: CompanionSel;
   picking: "arrow" | "link" | null;
-  autoConnect: boolean;
 };
 
 export type CompanionCmd =
   | { type: "prefs"; prefs: CompanionPrefs }
   | { type: "options"; options: CanvasOptions }
-  | { type: "autoConnect"; on: boolean }
+  /** arrows from each selected object to the next */
+  | { type: "flow" }
   /** wait for a click on the canvas; id = the arrow's first object, or the note to link */
   | { type: "pick"; mode: { type: "arrow" | "link"; id: string } | null }
   | { type: "saveNote"; note: NoteDraft }

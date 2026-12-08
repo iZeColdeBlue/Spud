@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { around, pad2, route, placeCard, follow, CARD_GAP_Y, type Rect } from "../src/companion/geometry";
+import { around, pad2, readingOrder, route, placeCard, follow, CARD_GAP_Y, type Rect } from "../src/companion/geometry";
 import { ANNOTATION_COLORS, colorByName } from "../src/companion/colors";
 import { nextNumber, nextTitle } from "../src/companion/notes";
 import { noteTime } from "../src/ui/logic";
@@ -96,4 +96,10 @@ describe("numbers and default titles (handoff 05 §5.2)", () => {
     expect(nextNumber("colour", used, { frame: "b", colour: "Green" })).toBe(1);
   });
   it("Note 01, then one above the highest", () => expect([nextTitle([]), nextTitle(["Note 04", "Error copy"])]).toEqual(["Note 01", "Note 05"]));
+});
+
+it("readingOrder: rows top to bottom, each left to right, also when tops are slightly off", () => {
+  const box = (name: string, x: number, y: number) => ({ name, x, y, width: 100, height: 200 });
+  const boxes = [box("D", 300, 400), box("B", 300, 0), box("C", 0, 410), box("A", 0, 20)];
+  expect(readingOrder(boxes, (b) => b).map((b) => b.name)).toEqual(["A", "B", "C", "D"]);
 });

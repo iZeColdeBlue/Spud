@@ -2,7 +2,7 @@
 // with the plugin both ways, plus each person's private notes. Touches the `figma` global, like figmaHost.ts; the pure
 // parts are in companion/. figma.createConnector() is FigJam-only, so arrows are the plugin's own vectors.
 import { ANNOTATION_COLORS, CARD_BODY, colorByName } from "../companion/colors";
-import { CARD_GAP_X, OUTLINE_GAP, around, direct, follow, freeSpot, pad2, placeCard, route, type Point, type Rect } from "../companion/geometry";
+import { CARD_GAP_X, OUTLINE_GAP, around, direct, follow, freeSpot, pad2, placeCard, readingOrder, route, type Point, type Rect } from "../companion/geometry";
 import { nextNumber, nextTitle, reconcile, settle, type ArrowData, type CardData, type CompanionData, type FrameData, type MarkerData, type Note } from "../companion/notes";
 import type { Annotation } from "../types";
 import { uuid } from "../uuid";
@@ -60,10 +60,9 @@ let notes: Note[] = [];
 let known: Note[] = [];
 let started = false;
 let starting: Promise<void> = Promise.resolve();
-let autoConnect = false;
 /** waiting for a click on the canvas: the target of an arrow, or the next object of an annotation */
 let pickMode: { type: "arrow" | "link"; id: string } | null = null;
-/** selected node ids in the order they were selected (figma.currentPage.selection has no reliable order) */
+/** selected node ids in the order they were selected; selected together: in reading order (figma.currentPage.selection has no reliable order) */
 let order: string[] = [];
 /** Copy annotated screens: the doc picked for a page with several docs, until the plugin closes */
 const docFor = new Map<string, string>();
@@ -143,7 +142,7 @@ export async function load(id: string): Promise<void> {
   const get = (k: string) => figma.clientStorage.getAsync(k);
   await identify();
   const p = ((await get(STORE.prefs)) ?? {}) as Partial<CompanionPrefs>;
-  prefs = { flowColor: p.flowColor ?? DEFAULT_COMPANION_PREFS.flowColor, removePlaced: !!p.removePlaced, copyAnnotated: !!p.copyAnnotated };
+  prefs = { flowColor: p.flowColor ?? DEFAULT_COMPANION_PREFS.flowColor, removePlaced: !!p.removePlaced, copyAnnotated: !!p.copyAnnotated, hintSeen: !!p.hintSeen, autoConnect: !!p.autoConnect };
   const stored = ((await get(STORE.notes(id))) ?? []) as (Partial<Note> & { id: string; text: string; createdAt: string; annotated?: boolean })[];
   // Notes from before handoff 05 have no title or colour; number them oldest first.
   notes = [];
@@ -200,7 +199,7 @@ export async function publish(): Promise<void> {
   const cur = figma.currentPage.selection;
   if (from) sel = await describe(from);
   else if (cur.length === 1 && started) sel = await describe(cur[0]); // reads the whole file, which Figma refuses until every page is loaded
-  else if (cur.length > 1) sel = { kind: "many" };
+  else if (cur.length > 1) sel = { kind: "many", count: picked().length };
   if (mine !== seq) return; // a newer selection is on its way
   const canvas = started
     ? scan()
@@ -209,7 +208,7 @@ export async function publish(): Promise<void> {
         .map(({ d }) => ({ ...toNote(d), number: d.type === "annotation" ? (d.number ?? 1) : undefined }))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     : [];
-  const state: CompanionState = { prefs, options: options(), notes, canvas, sel, picking: pickMode?.type ?? null, autoConnect };
+  const state: CompanionState = { prefs, options: options(), notes, canvas, sel, picking: pickMode?.type ?? null };
   const key = JSON.stringify(state);
   if (key === last) return;
   last = key;
@@ -260,7 +259,7 @@ async function begin(onError: (e: unknown) => void, onReply: (r: Reply) => void)
   notes = notes.filter((n) => !((n as { annotated?: boolean }).annotated && texts.has(n.text))).map(toNote);
   await forgetOtherCopy();
   started = true;
-  order = picked().map((n) => n.id);
+  order = readingOrder(picked(), abs).map((n) => n.id);
   figma.on("documentchange", (e) => {
     const relevant = e.documentChanges.some((c) => {
       if (c.type === "DELETE") return true;
@@ -270,7 +269,7 @@ async function begin(onError: (e: unknown) => void, onReply: (r: Reply) => void)
     if (relevant) relayout();
   });
   figma.on("currentpagechange", () => {
-    order = picked().map((n) => n.id);
+    order = readingOrder(picked(), abs).map((n) => n.id);
     pickMode = null;
     relayout();
   });
@@ -288,7 +287,7 @@ export const onState = (f: (s: CompanionState) => void) => void (post = f);
 export async function selectionChanged(): Promise<Reply | null> {
   const cur = figma.currentPage.selection;
   const sel = picked();
-  const ids = sel.map((n) => n.id);
+  const ids = readingOrder(sel, abs).map((n) => n.id);
   const kept = order.filter((id) => ids.includes(id));
   const added = ids.filter((id) => !kept.includes(id));
   const pureAdd = kept.length === order.length && kept.length > 0 && added.length === 1;
@@ -311,7 +310,7 @@ export async function selectionChanged(): Promise<Reply | null> {
         return connect(from, sel[0]);
       };
     }
-  } else if (autoConnect && pureAdd && prev) act = () => connect(prev, sel.find((n) => n.id === added[0])!);
+  } else if (started && prefs.autoConnect && pureAdd && prev) act = () => connect(prev, sel.find((n) => n.id === added[0])!);
   const reply = act ? await command(act) : null;
   await publish();
   return reply;
@@ -346,9 +345,14 @@ async function exec(m: CompanionCmd): Promise<Reply> {
     case "options":
       figma.root.setPluginData(PD.options, JSON.stringify(m.options));
       return {};
-    case "autoConnect":
-      autoConnect = m.on;
-      return {};
+    case "flow": {
+      const sel = picked();
+      const steps = order.flatMap((id) => sel.find((n) => n.id === id) ?? []);
+      if (steps.length < 2) throw new Told("Select at least two objects on the canvas first.");
+      let added = 0;
+      for (let i = 1; i < steps.length; i++) if (!(await connect(steps[i - 1], steps[i])).note) added++;
+      return added ? { text: `Flow created: ${added} ${added === 1 ? "arrow" : "arrows"} added` } : { text: "These are already connected.", note: NOTHING };
+    }
     case "pick":
       pickMode = m.mode;
       return {};

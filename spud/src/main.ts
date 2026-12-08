@@ -69,6 +69,7 @@ async function handle(m: UIToMain): Promise<void> {
       if (!started) {
         started = true;
         watchHints(postError);
+        host.onDocsChange(() => docs, () => void refreshDocs().catch(postError));
         companion.start(postError, postReply).catch(postError);
       }
       postSelection();

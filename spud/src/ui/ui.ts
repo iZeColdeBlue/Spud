@@ -36,6 +36,7 @@ import { emptyManifest } from "../sync/manifest";
 import { loadRemoteState, runSync, type RemoteState, type SyncDoc } from "../sync/sync";
 import {
   banner,
+  countText,
   checkCard,
   code,
   collapsibleCard,
@@ -143,7 +144,7 @@ const S = {
   fileKey: undefined as string | undefined,
   fileId: "",
   // Companion (handoff 05)
-  co: { prefs: DEFAULT_COMPANION_PREFS, options: DEFAULT_CANVAS_OPTIONS, notes: [], canvas: [], sel: { kind: "none" }, picking: null, autoConnect: false } as CompanionState,
+  co: { prefs: DEFAULT_COMPANION_PREFS, options: DEFAULT_CANVAS_OPTIONS, notes: [], canvas: [], sel: { kind: "none" }, picking: null } as CompanionState,
   /** the new note being written; kept while the selection changes */
   note: { title: "", text: "", colour: ANNOTATION_COLORS[0].name } as NoteDraft,
   noteError: "",
@@ -151,6 +152,8 @@ const S = {
   noteBusy: false,
   /** tabs whose "Nothing selected" banner was closed, until the plugin is opened again */
   hintDismissed: new Set<Route>(),
+  /** "Nothing selected" shows the first time Spud is used, until something is selected */
+  hintOpen: false,
   /** a doc changed on the canvas: check its sync status when the Docs tab shows */
   docsStale: false,
   /** fields of the selected note, annotation or (Add a note) frame */
@@ -226,13 +229,13 @@ function go(r: Route) {
 function entryCheck() {
   if (S.file.mode === "github") {
     if (S.user.token) {
-      go("home");
+      go("companion");
       startBuild("status");
     } else go("fileSetUp");
     return;
   }
   if (S.file.mode === "local") {
-    go("home");
+    go("companion");
     startBuild("status");
     if (!S.user.noticeDismissed) showLocalNotice();
     return;
@@ -244,7 +247,7 @@ function useLocal() {
   if (S.file.mode !== "github") saveFile({ ...S.file, mode: "local" });
   // The person who chose local mode doesn't need the teammate notice (19).
   saveUser({ noticeDismissed: true });
-  go("home");
+  go("companion");
   startBuild("status");
 }
 
@@ -263,7 +266,7 @@ function showLocalNotice() {
   );
 }
 const focusTab = (t: Tab) => document.getElementById("tab-" + t)?.focus();
-const focusFirstTab = () => focusTab("docs");
+const focusFirstTab = () => focusTab("companion");
 
 // ---------- render ----------
 function render(): void {
@@ -272,12 +275,17 @@ function render(): void {
   const FOCUSABLE = "button, a[href], input";
   const focusIdx = focused && !focusId && app.contains(focused) ? [...app.querySelectorAll(FOCUSABLE)].indexOf(focused) : -1;
   const sel = focused && "selectionStart" in focused ? [focused.selectionStart, focused.selectionEnd] : null;
-  // Auto connect and picking only while Companion shows them.
-  if (S.route !== "companion" && (S.co.autoConnect || S.co.picking)) {
-    if (S.co.autoConnect) cmd({ type: "autoConnect", on: false });
-    if (S.co.picking) cancelPick();
-    S.co = { ...S.co, autoConnect: false, picking: null };
+  // Picking only while Companion shows it.
+  if (S.route !== "companion" && S.co.picking) {
+    cancelPick();
+    S.co = { ...S.co, picking: null };
   }
+  if (!S.co.prefs.hintSeen && (S.route === "home" || S.route === "companion")) {
+    S.hintOpen = true;
+    S.co.prefs = { ...S.co.prefs, hintSeen: true };
+    cmd({ type: "prefs", prefs: S.co.prefs });
+  }
+  if (S.co.sel.kind !== "none") S.hintOpen = false;
   const typing = document.hasFocus(); // else focus() would pull the keyboard away from the canvas
   const scroll = app.querySelector(".screen-body")?.scrollTop ?? 0;
   const route = app.dataset.route;
@@ -299,7 +307,7 @@ function render(): void {
     if (el) {
       el.focus();
       if (sel && sel[0] !== null && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch { /* not a text input */ }
-    }
+    } else if (focusId.startsWith("grp-")) focusTab("notes"); // its group is empty now
   } else if (focusIdx >= 0) app.querySelectorAll<HTMLElement>(FOCUSABLE)[focusIdx]?.focus();
 }
 
@@ -550,7 +558,7 @@ async function continueFromConnect() {
   const parsed = parseRepoLink(S.draft.link)!;
   saveFile({ mode: "github", owner: parsed.owner, repo: parsed.repo, branch: S.draft.branch.trim(), docsFolder: normalizeFolder(S.draft.folder) || "docs" });
   saveUser({ token: S.draft.token.trim(), tokenExpires: S.tokenExpires?.toISOString() ?? "" });
-  go("home");
+  go("companion");
   startBuild("status");
 }
 
@@ -690,7 +698,7 @@ const dismissHint = () => (S.hintDismissed.add(S.route), render());
 function docsSelection(): Node | null {
   const sel = S.selection;
   if (!sel)
-    return S.hintDismissed.has("home")
+    return !S.hintOpen || S.hintDismissed.has("home")
       ? null
       : banner({ kind: "info", title: "Nothing selected on canvas", body: "Select a frame or section on the canvas to add it to documentation or mark it as a doc.", dismiss: "dismiss" }, () => (dismissHint(), focusTab("docs")));
   const co = S.co.sel;
@@ -707,8 +715,12 @@ function docsSelection(): Node | null {
             ? "Add copies the note into a doc."
             : "Add copies the selection and its annotations into a doc."
           : "This can't be added to a doc.";
-  return callout(name, null, mark || sel.ids.length ? h("div", { class: "btn-row add-row" }, mark, sel.ids.length ? addBtn(sel, name) : null) : null, h("span", { class: "help" }, help));
+  const flow = co.kind === "many" && co.count > 1 ? flowBtn() : null;
+  return callout(name, null, mark || flow || sel.ids.length ? h("div", { class: "btn-row add-row" }, mark, flow, sel.ids.length ? addBtn(sel, name) : null) : null, h("span", { class: "help" }, flow ? `${FLOW_HELP} ${help}` : help));
 }
+
+const FLOW_HELP = "Create flow draws arrows from one to the next, in the order you selected them.";
+const flowBtn = () => secondaryBtn("Create flow", { id: "flow-btn", iconBefore: "arrow", md: true, onClick: () => cmd({ type: "flow" }) });
 
 const addBtn = (sel: NonNullable<SelectionInfo>, name: string) => secondaryBtn("Add to documentation", { id: "add-btn", iconBefore: "filePlus", md: true, onClick: () => addToDocumentation(sel, name) });
 /** No doc: New doc first (Q-J10). One: straight in. Several: ask (D4). */
@@ -746,7 +758,7 @@ function listHead(): HTMLElement {
   const row = h(
     "div",
     { class: "list-head" },
-    heading(1, `Docs (${S.docs.length})`),
+    heading(1, `Docs ${countText(S.docs.length)}`.trim()),
     h(
       "div",
       { class: "list-tools" },
@@ -766,12 +778,13 @@ function homeBody(empty: boolean): (Node | string)[] {
   const out: (Node | string)[] = [];
   out.push(listHead());
   if (isLocal()) {
-    out.push(
-      banner(
-        { kind: "info", title: "No repository connected", body: "Docs are only saved locally, you have to download them.", link: { label: "Connect GitHub", action: "setupGitHub" } },
-        onBannerAction,
-      ),
-    );
+    if (!S.user.noRepoDismissed)
+      out.push(
+        banner(
+          { kind: "info", title: "No repository connected", body: "Docs are only saved locally, you have to download them.", link: { label: "Connect GitHub", action: "setupGitHub" }, dismiss: "dismiss" },
+          (a) => (a === "dismiss" ? (saveUser({ noRepoDismissed: true }), render(), focusTab("docs")) : onBannerAction(a)),
+        ),
+      );
   } else {
     if (!S.user.token)
       out.push(banner({ kind: "info", title: "Add your token to sync", body: "Your token is personal and stays on this computer.", link: { label: "Add token", action: "replaceToken" } }, onBannerAction));
@@ -999,7 +1012,9 @@ function vDocForm() {
     render();
   };
   const issue = field({ id: "f-issue", label: "Related issue", optional: true, value: f.issueDraft, placeholder: "https://github.com/…/issues/142", help: "Link to the GitHub issue this change belongs to, so developers find the discussion.", onInput: (v) => set({ issueDraft: v }) });
-  (issue.querySelector("input") as HTMLInputElement).onkeydown = (e) => e.key === "Enter" && (e.preventDefault(), addIssue());
+  (issue.querySelector("input") as HTMLInputElement).onkeydown = (e) => {
+    if (e.key === "Enter") (e.preventDefault(), addIssue());
+  };
   if (f.issues.length)
     issue.append(
       h(
@@ -1179,10 +1194,11 @@ function noteFields(v: { title: string; text: string }, o: { placeholder?: strin
 const savedToTab = () => h("span", { class: "help" }, "Notes are saved to a separate tab.");
 
 /** New note (C1a, C2, C3). The text stays while the selection changes: write first, then pick the object. */
-function noteForm(primary: () => HTMLElement): HTMLElement {
+function noteForm(title: string, primary: () => HTMLElement): HTMLElement {
   return h(
     "section",
-    { class: "card co-card", "aria-label": "New note" },
+    { class: "card co-card", "aria-labelledby": "c-form" },
+    sectionHeading(title, "c-form"),
     ...noteFields(S.note, {
       error: S.noteError,
       onTitle: (v) => (S.note.title = v),
@@ -1295,11 +1311,6 @@ function loadEdit(prev: CompanionSel, s: CompanionSel) {
   if (s.kind === "annotation" && typing !== "c-number" && open.number === undefined) S.edit.number = String(s.number);
 }
 
-function setAutoConnect(on: boolean) {
-  S.co.autoConnect = on;
-  cmd({ type: "autoConnect", on });
-  render();
-}
 const cancelPick = () => cmd({ type: "pick", mode: null });
 
 function vCompanion() {
@@ -1314,15 +1325,27 @@ function vCompanion() {
       { class: "screen-body" },
       heading(1, "Companion"),
       noticeBanner(),
-      // Q-J6: visible in every state, so nobody gets stuck in it
-      S.co.autoConnect
-        ? banner({ kind: "info", title: "Auto connect is on", body: "Shift-click frames one after another to connect them.", link: { label: "Turn off", action: "off" } }, () => setAutoConnect(false))
-        : null,
       ...body,
+      flowCard(), // in every state, so nobody gets stuck in Auto connect
     ),
     h("footer", { class: "screen-footer" }, ...footer),
   );
 }
+
+const flowColour = (id: string, label: string) => colorPicker({ id, label, selected: S.co.prefs.flowColor, onSelect: (c) => setPrefs({ flowColor: c }) });
+const flowCard = () =>
+  h(
+    "section",
+    { class: "card co-card", "aria-label": "Flow" },
+    switchCtl({
+      id: "auto-connect",
+      label: "Auto connect flow (Shift-click)",
+      help: "Click frames one after another to connect them. They are drawn from the last selected frame to the next one.",
+      checked: S.co.prefs.autoConnect,
+      onChange: (v) => setPrefs({ autoConnect: v }),
+    }),
+    S.co.prefs.autoConnect ? flowColour("c-flow-colour", "Flow arrow colour") : null,
+  );
 
 function companionState(s: CompanionSel): { body: (Node | null)[]; footer: Node[] } {
   const colour = (selected: string, onSelect: (c: string) => void, label = "Colour") => colorPicker({ id: "c-colour", label, selected, onSelect });
@@ -1331,9 +1354,11 @@ function companionState(s: CompanionSel): { body: (Node | null)[]; footer: Node[
     case "many": {
       const f = noteFooter("Save note", { label: "Put on canvas", icon: "noteAdd", run: (note) => cmd({ type: "place", note }) });
       const many = s.kind === "many";
+      const flow = s.kind === "many" && s.count > 1;
+      const add = flow && S.selection?.ids.length ? addBtn(S.selection, S.selection.name) : null;
       return {
         body: [
-          S.hintDismissed.has("companion") || S.co.autoConnect
+          S.hintDismissed.has("companion") || S.co.prefs.autoConnect || flow || (!many && !S.hintOpen)
             ? null
             : banner(
                 {
@@ -1344,18 +1369,16 @@ function companionState(s: CompanionSel): { body: (Node | null)[]; footer: Node[
                 },
                 () => (dismissHint(), document.getElementById("c-title")?.focus()),
               ),
-          noteForm(() => f.b),
-          h(
-            "section",
-            { class: "card co-card", "aria-label": "Flow" },
-            switchCtl({
-              id: "auto-connect",
-              label: "Auto connect flow (Shift-click)",
-              help: "Click frames one after another to connect them. They are drawn from the last selected frame to the next one.",
-              checked: S.co.autoConnect,
-              onChange: setAutoConnect,
-            }),
-          ),
+          noteForm("New note", () => f.b),
+          flow
+            ? callout(
+                `${s.count} objects`,
+                null,
+                h("div", { class: "btn-row add-row" }, flowBtn(), add),
+                h("span", { class: "help" }, FLOW_HELP + (add ? " Add to documentation copies the selection and its annotations into a doc." : "")),
+                S.co.prefs.autoConnect ? null : flowColour("c-arrow-colour", "Flow arrow colour"),
+              )
+            : null,
         ],
         footer: [f.row],
       };
@@ -1377,9 +1400,9 @@ function companionState(s: CompanionSel): { body: (Node | null)[]; footer: Node[
           { class: "help" },
           picking ? "Click the frame the flow goes to. The arrow is drawn automatically." : "Frame adds a coloured border, without a number." + (add ? " Add to documentation copies the frame and its annotations into a doc." : ""),
         ),
-        picking ? colorPicker({ id: "c-arrow-colour", label: "Arrow colour", selected: S.co.prefs.flowColor, onSelect: (c) => setPrefs({ flowColor: c }) }) : null,
+        picking && !S.co.prefs.autoConnect ? flowColour("c-arrow-colour", "Flow arrow colour") : null,
       );
-      return { body: [noteForm(() => f.b), box], footer: [f.row] };
+      return { body: [noteForm("New annotation", () => f.b), box], footer: [f.row] };
     }
     case "annotation":
     case "note": {
@@ -1479,7 +1502,7 @@ function onCompanionState(next: CompanionState) {
   }
   // elsewhere only the tab's count: a re-render could drop what is being typed in Settings
   if (shown) render();
-  else document.querySelector("#tab-notes .count")?.replaceChildren(`(${listed().length})`);
+  else document.querySelector("#tab-notes .count")?.replaceChildren(countText(listed().length));
   if (S.route === "notes" && selKey(prev) !== selKey(s)) document.querySelector('.note[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
 }
 
@@ -1494,7 +1517,9 @@ function vNotes() {
     { key: "private", name: "Not on canvas", list: notes as CanvasNote[] },
     { key: "placed", name: "On canvas as note", list: canvas.filter((n) => !n.number) },
     { key: "annotations", name: "Annotations", list: canvas.filter((n) => n.number) },
-  ].filter((g) => g.key === "private" || !prefs.removePlaced);
+  ].filter((g) => g.list.length && (g.key === "private" || !prefs.removePlaced));
+  // Only notes that aren't on the canvas: one plain list, no group headings.
+  const plain = groups.length === 1 && groups[0].key === "private" ? groups[0] : null;
   return h(
     "div",
     { class: "screen" },
@@ -1502,53 +1527,59 @@ function vNotes() {
     h(
       "main",
       { class: "screen-body" },
-      h("div", { class: "notes-head" }, heading(1, `Notes (${listed().length})`), h("span", { class: "help" }, "Drag a note onto the canvas to place it. Write new ones in Companion.")),
+      h("div", { class: "notes-head" }, h("div", { class: "list-head" }, heading(1, `Notes ${countText(listed().length)}`.trim()), plain ? deleteAllBtn(plain) : null), h("span", { class: "help" }, "Drag a note onto the canvas to place it. Write new ones in Companion.")),
       noticeBanner(),
       S.undo.length
         ? banner({ kind: "info", title: `${plural(S.undo.length, "note")} deleted`, body: "Figma's undo doesn't cover notes that aren't on the canvas.", link: { label: "Undo", action: "undo" }, dismiss: "dismiss" }, (a) => {
             if (a === "undo") cmd({ type: "restoreNotes", notes: S.undo });
             S.undo = [];
             render();
-            document.getElementById("grp-private")?.focus();
+            focusGroup("private");
           })
         : null,
       object ? callout(object, null, h("span", { class: "help" }, "Annotate links a note to it.")) : null,
-      ...groups.map((g) => noteGroup(g, object)),
+      ...(plain ? [noteList(plain, object)] : groups.map((g) => noteGroup(g, object))),
     ),
   );
 }
 
-function noteGroup(g: { key: string; name: string; list: CanvasNote[] }, object: string): HTMLElement {
+type NoteGroup = { key: string; name: string; list: CanvasNote[] };
+const noteList = (g: NoteGroup, object: string) => h("ul", { class: "notes", id: "list-" + g.key }, ...g.list.map((x) => noteItem(x, g.key, object)));
+const deleteAllBtn = (g: NoteGroup) =>
+  h("button", { type: "button", id: "all-" + g.key, class: "ghost blue", "aria-label": `Delete all ${g.list.length} ${g.name.toLowerCase()}`, onclick: () => confirmDeleteAll(g) }, "Delete all");
+/** The heading is only there while the group is shown. */
+const focusGroup = (key: string) => (document.getElementById("grp-" + key) ?? document.getElementById("tab-notes"))?.focus();
+
+function noteGroup(g: NoteGroup, object: string): HTMLElement {
   const open = !S.closedGroups.has(g.key);
   const toggle = () => {
     if (!S.closedGroups.delete(g.key)) S.closedGroups.add(g.key);
     render();
   };
-  const n = g.list.length;
   return h(
     "section",
     { class: "note-group" },
     h(
       "div",
       { class: "note-group-head" },
-      listHeading({ id: "grp-" + g.key, text: g.name, count: n, open, controls: "list-" + g.key, onToggle: toggle }),
-      n ? h("button", { type: "button", id: "all-" + g.key, class: "ghost blue", "aria-label": `Delete all ${n} ${g.name.toLowerCase()}`, onclick: () => confirmDeleteAll(g) }, "Delete all") : null,
+      listHeading({ id: "grp-" + g.key, text: g.name, count: g.list.length, open, controls: "list-" + g.key, onToggle: toggle }),
+      deleteAllBtn(g),
     ),
-    open ? h("ul", { class: "notes", id: "list-" + g.key }, ...g.list.map((x) => noteItem(x, g.key, object))) : null,
+    open ? noteList(g, object) : null,
   );
 }
 
 function deleteNotes(key: string, list: CanvasNote[]) {
   S.undo = key === "private" ? list : [];
   cmd({ type: "deleteNotes", ids: list.map((n) => n.id) });
-  document.getElementById("grp-" + key)?.focus(); // the card's own button is about to go
+  focusGroup(key); // the card's own button is about to go
 }
 function confirmDeleteAll(g: { key: string; list: CanvasNote[] }) {
   const what = plural(g.list.length, g.key === "annotations" ? "annotation" : "note");
   dialog(
     { kind: "warning", title: `Delete ${what}?`, body: g.key === "private" ? "They are removed from your list." : "They are removed from the list and from the canvas, on every page of this file." },
     [{ label: "Cancel", onClick: () => {} }, { label: "Delete", primary: true, onClick: () => deleteNotes(g.key, g.list) }],
-    () => document.getElementById("grp-" + g.key)?.focus(),
+    () => focusGroup(g.key),
   );
 }
 
@@ -1600,12 +1631,12 @@ function settingsBody(): Node[] {
 function settingsSections(): Node[] {
   if (isLocal())
     return [
-      ...documentationSettings(),
-      ...companionSettings(),
       banner(
         { kind: "info", title: "Local mode", body: "Docs are not synced. Download them as .md files when you need them.", link: { label: "Set up GitHub", action: "setupGitHub" } },
         onBannerAction,
       ),
+      ...documentationSettings(),
+      ...companionSettings(),
       openSource(),
     ];
   return [...documentationSettings(), ...companionSettings(), fileSection(), tokenSection(), advancedSection(), openSource()];
@@ -1844,7 +1875,7 @@ async function saveAndTestToken() {
     announce("Token saved");
     if (S.route === "fileSetUp") {
       S.notice = { kind: "success", title: "Token saved", body: "Stored on this computer only." };
-      go("home");
+      go("companion");
     } else closeTokenEdit();
     startBuild("status");
   } catch (e) {
@@ -1904,7 +1935,10 @@ function tokenSection(): Node {
     h("div", { class: "token-row" }, h("span", { class: "small" }, days !== undefined ? `Expires in ${days} days` : ""), status),
     ...body,
   );
-  if (editing && t) cardEl.onkeydown = (e: KeyboardEvent) => e.key === "Escape" && (e.preventDefault(), closeTokenEdit());
+  if (editing && t)
+    cardEl.onkeydown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") (e.preventDefault(), closeTokenEdit());
+    };
   return h("section", { class: "section", "aria-labelledby": "sec-token" }, sectionHeading("Access token", "sec-token"),
     h("p", { class: "lead section-lead" }, "This plugin needs an access token to reach your repository. It is stored on this computer only."),
     cardEl,
@@ -2032,7 +2066,7 @@ function vFileSetUp() {
       { class: "screen-footer" },
       footerRow(
         backBtn(() => {
-          go("home");
+          go("companion");
           startBuild("status");
         }, "Skip for now"),
         p.b,
@@ -2297,13 +2331,14 @@ window.onmessage = (ev: MessageEvent) => {
       return entryCheck();
     case "docs": {
       S.docs = m.docs;
+      const sig = (xs: { docId: string; relPath: string }[]) => xs.map((x) => x.docId + "|" + x.relPath).sort().join(",");
+      const changed = sig(S.docs.filter((d) => !d.duplicate)) !== sig(S.built);
       if (initialDocs) initialDocs = false;
       else if (!S.busy && (S.route === "home" || S.route === "settings" || S.route === "docForm")) {
-        const sig = (xs: { docId: string; relPath: string }[]) => xs.map((x) => x.docId + "|" + x.relPath).sort().join(",");
-        if (sig(S.docs.filter((d) => !d.duplicate)) !== sig(S.built)) startBuild("status");
+        if (changed) startBuild("status");
         else recomputeDiff();
-      }
-      document.querySelector("#tab-docs .count")?.replaceChildren(`(${S.docs.length})`);
+      } else if (!S.busy && changed) S.docsStale = true; // built again when the Docs tab opens
+      document.querySelector("#tab-docs .count")?.replaceChildren(countText(S.docs.length));
       if (S.route === "home") render();
       return;
     }

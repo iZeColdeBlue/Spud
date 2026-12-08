@@ -171,7 +171,10 @@ export function field(o: FieldOpts): HTMLDivElement {
   input.oninput = () => o.onInput?.(input.value);
   if (o.onCommit) {
     input.onblur = () => o.onCommit!(input.value);
-    input.onkeydown = (e: KeyboardEvent) => e.key === "Enter" && (e.preventDefault(), o.onCommit!(input.value));
+    // braces: returning false from an on… handler cancels the key
+    input.onkeydown = (e: KeyboardEvent) => {
+      if (e.key === "Enter") (e.preventDefault(), o.onCommit!(input.value));
+    };
   }
   return h(
     "div",
@@ -273,6 +276,8 @@ export function progressHeader(n: number): HTMLDivElement {
 const TABS = ["companion", "notes", "docs", "settings"] as const;
 export type Tab = (typeof TABS)[number];
 /** Companion · Notes (n) · Docs (n) · gear. Arrow keys move between tabs (roving tabindex). */
+/** "(3)"; nothing at zero. */
+export const countText = (n: number) => (n ? `(${n})` : "");
 export function tabs(active: Tab, notes: number, docs: number, go: (t: Tab) => void): HTMLDivElement {
   const tab = (t: Tab, ...label: Child[]) => {
     const on = active === t;
@@ -291,7 +296,7 @@ export function tabs(active: Tab, notes: number, docs: number, go: (t: Tab) => v
   return h(
     "div",
     { class: "tabs-hdr" },
-    h("div", { class: "tabs", role: "tablist", "aria-label": "Plugin sections" }, tab("companion", "Companion"), tab("notes", "Notes", h("span", { class: "count" }, `(${notes})`)), tab("docs", "Docs", h("span", { class: "count" }, `(${docs})`)), tab("settings", icon("gear", 18))),
+    h("div", { class: "tabs", role: "tablist", "aria-label": "Plugin sections" }, tab("companion", "Companion"), tab("notes", "Notes", h("span", { class: "count" }, countText(notes))), tab("docs", "Docs", h("span", { class: "count" }, countText(docs))), tab("settings", icon("gear", 18))),
   );
 }
 

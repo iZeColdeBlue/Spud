@@ -332,6 +332,7 @@ code, .mono { font-family: var(--font-mono); }
 .tab.gear { flex: none; width: 40px; }
 .tab { gap: var(--space-1); }
 .count { color: var(--muted); }
+.count:empty { display: none; }
 .co-card { padding: var(--space-3); gap: var(--space-4); flex: none; }
 .callout { border-color: var(--accent); gap: var(--space-3); }
 .callout:has(.field) { gap: var(--space-4); }

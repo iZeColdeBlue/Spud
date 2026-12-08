@@ -51,6 +51,17 @@ export function freeSpot(size: { width: number; height: number }, width: number,
       if (!taken.some((r) => x < r.x + r.width + PAD && r.x < x + size.width + PAD && y < r.y + r.height + PAD && r.y < y + size.height + PAD)) return { x, y };
 }
 
+/** Row by row, left to right. A box starts a new row when its top is below the middle of the row's first box. */
+export function readingOrder<T>(items: T[], rect: (t: T) => Rect): T[] {
+  const rows: { mid: number; boxes: { t: T; r: Rect }[] }[] = [];
+  for (const b of items.map((t) => ({ t, r: rect(t) })).sort((a, b) => a.r.y - b.r.y)) {
+    const row = rows[rows.length - 1];
+    if (row && b.r.y <= row.mid) row.boxes.push(b);
+    else rows.push({ mid: b.r.y + b.r.height / 2, boxes: [b] });
+  }
+  return rows.flatMap((row) => row.boxes.sort((a, b) => a.r.x - b.r.x).map((b) => b.t));
+}
+
 export const pad2 = (n: number) => String(n).padStart(2, "0");
 
 /**

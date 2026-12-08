@@ -14,10 +14,10 @@ You need the **Figma desktop app**. Development plugins do not run in the browse
    from the latest release.
 2. Unzip it. You get a `Spud` folder with `manifest.json` and a `dist` folder inside.
 3. Open any file in Figma.
-4. Click the **Figma logo** (top left) → **Plugins** → **Development** → **Import plugin from manifest…**
+4. In the toolbar, click **Actions** → **Plugins & widgets**. At the very bottom, click **Import from manifest…**
 5. In the file dialog, open the unzipped `Spud` folder and select **`manifest.json`**.
-6. Run it: Figma logo → **Plugins** → **Development** → **Spud**. From now on Spud is listed with your
-   plugins.
+6. Spud is now saved in Figma. Open it like any other plugin: go to **Actions** → **Plugins & widgets** and
+   click **Spud**.
 
 Keep the `Spud` folder where it is. Figma loads the plugin from there, so moving or deleting it breaks the
 plugin.

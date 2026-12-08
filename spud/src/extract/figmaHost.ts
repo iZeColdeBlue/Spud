@@ -33,6 +33,20 @@ export const host = {
   onSelectionChange(cb: () => void): void {
     figma.on("selectionchange", cb);
   },
+  /** A listed doc was deleted on the canvas, or came back with undo. Call once, after all pages are loaded. */
+  onDocsChange(listed: () => DocInfo[], cb: () => void): void {
+    const seen = new Set<string>();
+    figma.on("documentchange", async (e) => {
+      if (!e.documentChanges.some((c) => c.type === "CREATE" || c.type === "DELETE")) return;
+      const ids = new Set(listed().map((d) => d.nodeId));
+      for (const id of ids) seen.add(id);
+      for (const id of seen) {
+        const n = await figma.getNodeByIdAsync(id);
+        const there = !!n && !("removed" in n && n.removed) && !!n.getPluginData(PD.docId);
+        if (there !== ids.has(id)) return cb();
+      }
+    });
+  },
 
   // ----- config: file part in the file, token + overrides on this computer only -----
   /** Stable per-file id for per-user keys (figma.fileKey is not available to public plugins). */

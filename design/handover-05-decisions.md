@@ -11,7 +11,7 @@ For the pull request. Checked with automated tests and in the UI harness, which 
 | Q-J3 Duplicate numbers | Allowed, no warning | Jakob |
 | Q-J4 Card deleted by hand on the canvas | The note goes back to "Not on canvas". Delete in the plugin removes both. | Jakob |
 | Q-J5 Several objects selected | Same as nothing selected, with a "Select one object" banner | As proposed |
-| Q-J6 Auto connect | Banner "Auto connect is on" with Turn off. Leaving the tab also turns it off. | As proposed |
+| Q-J6 Auto connect | Stays on until the person turns it off, also on other tabs and after reopening. No banner (changed 2026-12-08). | Jakob |
 | Q-J7 Remove notes once placed | Saved per person | As proposed |
 | Q-J8 Changed numbering setting | Only applies to new annotations | As proposed |
 | Q-J9 Quick notes in Docs | Nothing to do, Docs has no such section any more | Found in the code |
@@ -61,7 +61,7 @@ For the pull request. Checked with automated tests and in the UI harness, which 
 - "Export flow as image (test)" and "Connect" for several objects are removed. They are not on the boards.
 - A flow arrow can go to any object. In Figma a single click selects the outer frame; Cmd-click selects objects inside it.
 - Dragging a note that is already placed moves its card, on the current page only.
-- The plugin still opens on the Docs tab.
+- The plugin opens on the Companion tab (changed 2026-12-08).
 - A duplicated Figma file shares its private notes list with the original. Cards placed in one copy normally stay out of the other copy's list. They can still show up there if both files have the same name, or if the copy was made while the plugin stayed open in the original.
 - Everyone has to update the plugin before anyone opens a shared file with this version: older versions no longer see the converted annotations and would sync docs without them.
 - The first open of a file converts old annotations and rebuilds the "Annotation components" page.

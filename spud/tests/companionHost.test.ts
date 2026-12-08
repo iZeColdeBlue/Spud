@@ -217,11 +217,27 @@ describe("flow arrows", () => {
     await settle();
     expect(net().vertices.length).toBe(2);
     await select();
-    await run({ type: "autoConnect", on: true });
+    await run({ type: "prefs", prefs: { ...state.prefs, autoConnect: true } });
     await select(b);
     await select(b, c);
     expect(drawn("arrow").length).toBe(2);
     expect((await select(a), await select(a, b))?.text).toBe("Arrow added: A → B");
+    await host.load("file"); // the plugin is opened again
+    await host.publish();
+    expect(state.prefs.autoConnect).toBe(true);
+  });
+  it("Create flow: click order, or reading order when selected together; existing arrows stay single", async () => {
+    const [a, b, c] = [frame("A", 0), frame("B", 300), frame("C", 600)];
+    const pairs = () => drawn("arrow").map((n) => JSON.parse(n.data.companion)).map((d) => [d.fromId, d.toId]);
+    await select(c, a, b); // a marquee, in any order
+    expect(state.sel).toEqual({ kind: "many", count: 3 });
+    expect((await run({ type: "flow" })).text).toBe("Flow created: 2 arrows added");
+    expect(pairs()).toEqual([[a.id, b.id], [b.id, c.id]]);
+    expect((await run({ type: "flow" })).note).toBe("Nothing added");
+    await select(c);
+    await select(a, c);
+    await run({ type: "flow" });
+    expect(pairs()[2]).toEqual([c.id, a.id]);
   });
   it("switching pages during a layout pass deletes nothing on the page left behind", async () => {
     const [a, b] = [frame("A", 0), frame("B", 300)];

@@ -23,9 +23,9 @@ npm run build        # -> dist/code.js and dist/ui.html
 ## Load in Figma
 
 1. Open the **Figma desktop app** (development plugins need it).
-2. Menu → **Plugins → Development → Import plugin from manifest…**
+2. In the toolbar: **Actions → Plugins & widgets → Import from manifest…** (at the very bottom).
 3. Choose `manifest.json` in this folder.
-4. Run it via **Plugins → Development → Spud**.
+4. Spud is now saved in Figma. Open it like any other plugin: click it in **Actions → Plugins & widgets**.
 
 
 ## Create the GitHub token (fine-grained, single repo)
