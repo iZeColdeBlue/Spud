@@ -4,7 +4,7 @@ Spud is a Figma plugin for writing documentation and specs right next to your de
 canvas as a **Doc**. Spud turns it into Markdown and syncs it to a GitHub repository, so developers find the
 spec in their repo, and you keep writing in Figma.
 
-## Install (for testers)
+## Install for users
 
 You need the **Figma desktop app**. Development plugins do not run in the browser.
 
@@ -36,7 +36,7 @@ plugin.
 **Updating:** if you share Figma files with others, everyone should update Spud before anyone opens a shared
 file with the new version. Older versions can't see the updated annotations and would sync docs without them.
 
-## For developers
+## Insrtall for developers
 
 The plugin source lives in [`spud/`](spud/README.md). The release zip contains the built files; if you
 clone the code instead, build it first:
