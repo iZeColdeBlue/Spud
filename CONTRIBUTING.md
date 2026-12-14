@@ -6,6 +6,7 @@ welcome, and you don't need to write code to make a real difference.
 > [!IMPORTANT]
 > By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
+**Contents**
 - [Ground rules](#ground-rules)
 - [How issues move: labels](#how-issues-move-labels)
 - [For designers](#for-designers)
