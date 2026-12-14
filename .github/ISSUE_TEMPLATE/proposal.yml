@@ -1,0 +1,75 @@
+name: Proposal
+description: A worked-out concept for a feature or a design change, with screens.
+title: "[Proposal]: "
+labels: ["proposal", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A proposal is for ideas that already have some thought (and ideally some design) behind them.
+        See the [designer section in CONTRIBUTING.md](https://github.com/iZeColdeBlue/Spud/blob/develop/CONTRIBUTING.md#for-designers) for the Figma file and tools you can use.
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of proposal?
+      options:
+        - New feature
+        - Change to an existing feature
+        - Visual design / UI
+        - Wording / copy
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What problem does this solve, and for whom? Why do we need it?
+    validations:
+      required: true
+
+  - type: textarea
+    id: user-story
+    attributes:
+      label: User story
+      description: One or more stories in the form below.
+      value: "As a <role>, I want to <action>, so that <outcome>."
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: How it works, step by step. What the user sees and clicks.
+    validations:
+      required: true
+
+  - type: textarea
+    id: screens
+    attributes:
+      label: Screens and links
+      description: Screenshots, a Figma link, a prototype. Drag images in here.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Optional. Other ways to solve it, and why you chose this one.
+
+  - type: textarea
+    id: open-questions
+    attributes:
+      label: Open questions
+      description: Optional. What is not decided yet, what could go wrong.
+
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to work on this myself (design or code).

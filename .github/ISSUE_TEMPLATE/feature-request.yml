@@ -1,0 +1,38 @@
+name: Feature request
+description: A short idea for something Spud should do. No design work needed.
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep it short. If you already have a worked-out concept with screens, use **Proposal** instead.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What should Spud do?
+      description: Describe the feature in a few sentences.
+    validations:
+      required: true
+
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Why do you need it?
+      description: What are you trying to do, and what stops you today? A real situation from your work helps most.
+      placeholder: "When I hand over a design to developers, I …"
+    validations:
+      required: true
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How do you work around it today?
+      description: Optional. Another tool, a manual step, or nothing at all.
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Optional. Sketches, screenshots, links to tools that do it well.

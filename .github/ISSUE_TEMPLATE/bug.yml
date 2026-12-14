@@ -1,0 +1,69 @@
+name: Bug report
+description: Something in Spud doesn't work as it should.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please check the [open issues](https://github.com/iZeColdeBlue/Spud/issues) first, maybe someone already reported it.
+        Never paste your GitHub token into an issue.
+
+  - type: input
+    id: version
+    attributes:
+      label: Spud version
+      description: The version from the release zip (for example `v0.2`). If you are not on the [latest release](https://github.com/iZeColdeBlue/Spud/releases/latest), please update first, the bug may already be fixed.
+      placeholder: v0.2
+    validations:
+      required: true
+
+  - type: dropdown
+    id: storage
+    attributes:
+      label: Where do your docs go?
+      options:
+        - GitHub sync
+        - Local mode (.zip download)
+        - Not set up yet
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug. Include the exact error message, if there is one.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Select a frame
+        2. Click "Mark as Doc"
+        3. Click "Sync"
+        4. See error
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or recording
+      description: Drag images or a short video in here. Very helpful for anything visual.
+
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system
+      placeholder: macOS 15, Windows 11, …
