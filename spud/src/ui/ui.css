@@ -383,3 +383,18 @@ button.option-card { cursor: pointer; }
 .radio-dot { flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: var(--radius-full); border: 1.5px solid var(--muted); display: flex; align-items: center; justify-content: center; }
 [aria-checked="true"] > .radio-dot { border-color: var(--accent); }
 [aria-checked="true"] > .radio-dot::after { content: ""; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--accent); }
+
+/* B2: drag handle for figma.ui.resize, bottom right, above everything */
+.resize-grip {
+  position: fixed; right: 0; bottom: 0; width: 16px; height: 16px; z-index: 50; cursor: nwse-resize; touch-action: none;
+  background: linear-gradient(135deg, transparent 0 55%, var(--muted) 55% 62%, transparent 62% 72%, var(--muted) 72% 79%, transparent 79%);
+  opacity: 0.6;
+}
+.resize-grip:hover { opacity: 1; }
+
+/* F4: input + Add button on one line */
+.input-row { display: flex; gap: var(--space-2); align-items: stretch; }
+.input-row input { flex: 1; min-width: 0; }
+.input-row > button { flex: none; width: auto; padding-inline: var(--space-4); }
+.note.static { cursor: default; }
+.note.drop-target { border-color: var(--accent); box-shadow: 0 -3px 0 var(--accent); }

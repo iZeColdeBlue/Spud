@@ -78,6 +78,8 @@ export const EMPTY_DETAILS: DocDetails = { description: "", issues: [], info: []
 
 /** `add`: objects that go into the new doc right away (Add to documentation in a file without docs). */
 export type NewDoc = DocDetails & { title: string; sections: SectionType[]; add: string[] };
+/** What New doc starts with, and the doc Spud makes by itself (F1). */
+export const DEFAULT_SECTIONS: SectionType[] = ["table", "screen", "notes"];
 
 export type SelectionInfo = {
   /** what Add to documentation can copy; empty = not offered (arrows, docs, things inside a doc) */
@@ -104,7 +106,7 @@ export type CompanionPrefs = {
   /** Shift-clicking objects draws arrows between them; stays on until the person turns it off */
   autoConnect: boolean;
 };
-export const DEFAULT_COMPANION_PREFS: CompanionPrefs = { flowColor: "Yellow", removePlaced: false, copyAnnotated: false, hintSeen: true, autoConnect: false };
+export const DEFAULT_COMPANION_PREFS: CompanionPrefs = { flowColor: "Grey", removePlaced: false, copyAnnotated: false, hintSeen: true, autoConnect: false };
 
 /** Per Figma file, shared: two people with different settings would otherwise redraw each other's arrows. */
 export type CanvasOptions = { numbering: Numbering; routing: Routing; /** where a Screen section's annotations go */ layout: ScreenLayout };
@@ -163,7 +165,9 @@ export type CompanionCmd =
   | { type: "addToDoc"; docId: string; ids: string[] }
   /** Copy annotated screens: the doc picked for this page (pickDocFor) */
   | { type: "copyAnnotated"; docId: string; id: string }
-  | { type: "show"; id: string };
+  | { type: "show"; id: string }
+  /** the Notes list in the order the person dragged it to (D7): these ids first, in this order */
+  | { type: "reorder"; ids: string[] };
 
 export type BuiltPayload = {
   docId: string;
@@ -189,7 +193,9 @@ export type UIToMain =
   | { type: "focus"; docId: string }
   /** docsFolder: the effective folder (personal override or file value) */
   | { type: "build"; docsFolder: string }
-  | { type: "companion"; cmd: CompanionCmd };
+  | { type: "companion"; cmd: CompanionCmd }
+  /** the window was dragged bigger or smaller; `save` once the drag ends (B2) */
+  | { type: "resize"; width: number; height: number; save?: boolean };
 
 export type ReplyExtras = {
   /** show it as a banner too ("already has an arrow"), with this title */
@@ -200,6 +206,8 @@ export type ReplyExtras = {
   docs?: boolean;
   /** annotation whose screen should be copied, but this page has several docs: ask which one */
   pickDocFor?: { id: string; pageId: string };
+  /** annotation whose screen should be copied, but this page has no doc: make one first (F1) */
+  makeDoc?: { id: string; title: string };
 };
 export type MainToUI =
   /** fileId: stable per-file id (figma.fileKey is not available to public plugins) */

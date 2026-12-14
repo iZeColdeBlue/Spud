@@ -127,6 +127,16 @@ describe("notes", () => {
     await settle();
     expect(state.sel.kind).toBe("note");
   });
+  it("the list keeps the order it was dragged to (D7), also after reopening", async () => {
+    for (const t of ["a", "b", "c"]) await run({ type: "saveNote", note: draft(t) });
+    expect(state.notes.map((n) => n.text)).toEqual(["c", "b", "a"]); // newest first
+    await run({ type: "reorder", ids: ["a", "c", "b"].map((t) => state.notes.find((n) => n.text === t)!.id) });
+    expect(state.notes.map((n) => n.text)).toEqual(["a", "c", "b"]);
+    await run({ type: "saveNote", note: draft("d") });
+    await host.load("file");
+    await host.publish();
+    expect(state.notes.map((n) => n.text)).toEqual(["d", "a", "c", "b"]); // a new one on top
+  });
   it("an empty note creates nothing", async () => {
     await expect(run({ type: "place", note: draft("  ") })).rejects.toThrow("Write a note first.");
     expect(drawn("note")).toEqual([]);
@@ -164,6 +174,22 @@ describe("annotations", () => {
     await run({ type: "unlink", markerId: (state.sel as any).links[0].id });
     expect(state.sel.kind).toBe("note");
   });
+  it("a changed numbering setting renumbers existing annotations, on canvas too (C1)", async () => {
+    const [a, b] = [frame("A", 0), frame("B", 1000)];
+    await select(b);
+    await run({ type: "annotate", note: draft("b") });
+    await select(a);
+    await run({ type: "annotate", note: draft("a1") });
+    await run({ type: "annotate", note: draft("a2", "", "Cyan") });
+    const nums = () => Object.fromEntries(state.canvas.map((n) => [n.text, n.number]));
+    expect(nums()).toEqual({ b: 1, a1: 1, a2: 2 });
+    const r = await run({ type: "options", options: { numbering: "page", routing: "around", layout: "auto" } });
+    expect([nums(), r.text]).toEqual([{ a1: 1, a2: 2, b: 3 }, "1 annotation renumbered"]); // A comes first in reading order
+    const markOf = (text: string) => drawn("marker").find((m) => JSON.parse(m.data.companion).annotationId === state.canvas.find((n) => n.text === text)!.id)!;
+    expect(layer(markOf("b"), "Number").characters).toBe("03");
+    await run({ type: "options", options: { numbering: "colour", routing: "around", layout: "auto" } });
+    expect(nums()).toEqual({ a1: 1, a2: 1, b: 2 });
+  });
   it("edits go both ways, to every part", async () => {
     await select(frame("A", 0));
     await run({ type: "annotate", note: draft("one") });
@@ -178,6 +204,22 @@ describe("annotations", () => {
     await settle();
     expect(state.canvas[0]).toMatchObject({ colour: "Green", number: 9 });
     expect([card.main!.variantProperties.Color, layer(card, "Number").characters, card.name]).toEqual(["Green", "09", "Annotation · 9"]);
+  });
+  it("a number typed on the canvas isn't reset half-way (C12); notes are muted, annotations full colour (D6)", async () => {
+    await run({ type: "place", note: draft("plain") });
+    expect(drawn("note")[0].main!.variantProperties).toMatchObject({ Kind: "Note", Color: "Yellow" });
+    await select(frame("A", 0));
+    await run({ type: "annotate", note: draft("one") });
+    const [card] = drawn("annotation");
+    const [mark] = drawn("marker");
+    expect(card.main!.variantProperties.Kind).toBe("Annotation");
+    const key = Object.keys(mark.componentProperties).find((k) => k.startsWith("Number"))!;
+    mark.setProperties({ [key]: "" }); // deleted, about to type the new one
+    await settle();
+    expect([layer(mark, "Number").characters, state.canvas.find((n) => n.text === "one")!.number]).toEqual(["", 1]);
+    mark.setProperties({ [key]: "5" });
+    await settle();
+    expect([layer(mark, "Number").characters, layer(card, "Number").characters, state.canvas.find((n) => n.text === "one")!.number]).toEqual(["5", "05", 5]);
   });
   it("deleting the card by hand removes its markers and keeps the note; a pass over an unchanged canvas writes nothing", async () => {
     await select(frame("A", 0.1));

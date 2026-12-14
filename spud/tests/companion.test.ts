@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { around, pad2, readingOrder, route, placeCard, follow, CARD_GAP_Y, type Rect } from "../src/companion/geometry";
-import { ANNOTATION_COLORS, colorByName } from "../src/companion/colors";
+import { ANNOTATION_COLORS, colorByName, muted } from "../src/companion/colors";
 import { nextNumber, nextTitle } from "../src/companion/notes";
 import { noteTime } from "../src/ui/logic";
 
@@ -55,9 +55,10 @@ describe("annotation card follows its object", () => {
 });
 
 describe("annotation colours", () => {
-  it("six named colours, Yellow first (default), unknown names fall back to Yellow", () => {
-    expect(ANNOTATION_COLORS.map((c) => c.name)).toEqual(["Yellow", "Magenta", "Cyan", "Green", "Purple", "Orange"]);
-    expect(colorByName("Nope").name).toBe("Yellow");
+  it("seven named colours, dark Grey first (default), unknown names fall back to Grey", () => {
+    expect(ANNOTATION_COLORS.map((c) => c.name)).toEqual(["Grey", "Yellow", "Magenta", "Cyan", "Green", "Purple", "Orange"]);
+    expect(colorByName("Nope").name).toBe("Grey");
+    expect(muted("#2B2F36")).toBe("#BFC1C3");
     expect(colorByName("Purple").on).toBe("#FFFFFF");
   });
 });

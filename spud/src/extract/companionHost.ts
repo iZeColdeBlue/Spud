@@ -1,12 +1,12 @@
 // Companion on the canvas (design handoff 05): notes, annotations, frames (borders) and flow arrows, kept in sync
 // with the plugin both ways, plus each person's private notes. Touches the `figma` global, like figmaHost.ts; the pure
 // parts are in companion/. figma.createConnector() is FigJam-only, so arrows are the plugin's own vectors.
-import { ANNOTATION_COLORS, CARD_BODY, colorByName } from "../companion/colors";
-import { CARD_GAP_X, OUTLINE_GAP, around, direct, follow, freeSpot, pad2, placeCard, readingOrder, route, type Point, type Rect } from "../companion/geometry";
-import { nextNumber, nextTitle, reconcile, settle, type ArrowData, type CardData, type CompanionData, type FrameData, type MarkerData, type Note } from "../companion/notes";
+import { ANNOTATION_COLORS, CARD_BODY, colorByName, muted } from "../companion/colors";
+import { CARD_GAP_X, OUTLINE_GAP, around, direct, flowOrder, follow, freeSpot, pad2, placeCard, readingOrder, route, type Point, type Rect } from "../companion/geometry";
+import { nextNumber, nextTitle, reconcile, renumber, settle, type ArrowData, type CardData, type CompanionData, type FrameData, type MarkerData, type Note } from "../companion/notes";
 import type { Annotation } from "../types";
 import { uuid } from "../uuid";
-import { PD, addScreenSection, annotationColumnFor, canvasOptions as options, docNodes, findDoc, fitCard, growTo, insideDoc, notesAreaOf, readDetails, roleOf } from "./docHost";
+import { PD, addScreenSection, addToFlow, annotationColumnFor, arrangeScreens, flowRowOf, canvasOptions as options, docNodes, findDoc, fitCard, growTo, insideDoc, notesAreaOf, readDetails, roleOf } from "./docHost";
 import { orderChildren } from "./extract";
 import type { NodeLike } from "./nodeLike";
 import { DEFAULT_COMPANION_PREFS, type CompanionCmd, type CompanionPrefs, type CompanionSel, type CompanionState, type LinkedObject, type NoteDraft, type ReplyExtras } from "../messages";
@@ -37,6 +37,7 @@ const STORE = {
   notes: (fileId: string) => `fds.notes:${fileId}`,
   known: (fileId: string) => `fds.known:${fileId}`,
   seen: (fileId: string) => `fds.seen:${fileId}`,
+  order: (fileId: string) => `fds.order:${fileId}`,
 } as const;
 /** drag from the Notes tab (figma.on("drop")) */
 const DROP_TYPE = "application/x-spud-note";
@@ -44,6 +45,8 @@ const FRAME_LIKE = ["FRAME", "COMPONENT", "COMPONENT_SET", "INSTANCE"];
 const GEOMETRY: string[] = ["x", "y", "width", "height", "relativeTransform", "parent"];
 const CARD_W = 400;
 const RING_GAP = 10;
+/** Thick enough to follow a flow from far out (E1); arrows from before were 2. */
+const ARROW_W = 8;
 const SIDES = ["Top", "Right", "Bottom", "Left"] as const;
 
 type Drawable = InstanceNode | FrameNode;
@@ -58,6 +61,9 @@ let prefs: CompanionPrefs = { ...DEFAULT_COMPANION_PREFS };
 let notes: Note[] = [];
 /** my cards as last seen on the canvas */
 let known: Note[] = [];
+/** Notes list order dragged by this person (D7); notes not in it come first, newest first */
+let listOrder: string[] = [];
+const byListOrder = (a: Note, b: Note) => listOrder.indexOf(a.id) - listOrder.indexOf(b.id) || b.createdAt.localeCompare(a.createdAt);
 let started = false;
 let starting: Promise<void> = Promise.resolve();
 /** waiting for a click on the canvas: the target of an arrow, or the next object of an annotation */
@@ -147,8 +153,9 @@ export async function load(id: string): Promise<void> {
   // Notes from before handoff 05 have no title or colour; number them oldest first.
   notes = [];
   for (const n of [...(Array.isArray(stored) ? stored : [])].reverse())
-    notes.unshift({ ...n, title: n.title || nextTitle([...stored, ...notes].map((x) => x.title ?? "")), colour: colorByName(n.colour ?? "").name });
+    notes.unshift({ ...n, title: n.title || nextTitle([...stored, ...notes].map((x) => x.title ?? "")), colour: colorByName(n.colour || "Yellow").name }); // before round 3 the default was Yellow
   known = ((await get(STORE.known(id))) ?? []) as Note[];
+  listOrder = ((await get(STORE.order(id))) ?? []) as string[];
 }
 async function identify(): Promise<void> {
   const id = (await figma.clientStorage.getAsync(STORE.me)) as string | undefined;
@@ -206,9 +213,9 @@ export async function publish(): Promise<void> {
         .filter(isCard)
         .filter(({ d }) => !d.copy)
         .map(({ d }) => ({ ...toNote(d), number: d.type === "annotation" ? (d.number ?? 1) : undefined }))
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .sort(byListOrder)
     : [];
-  const state: CompanionState = { prefs, options: options(), notes, canvas, sel, picking: pickMode?.type ?? null };
+  const state: CompanionState = { prefs, options: options(), notes: [...notes].sort(byListOrder), canvas, sel, picking: pickMode?.type ?? null };
   const key = JSON.stringify(state);
   if (key === last) return;
   last = key;
@@ -342,9 +349,14 @@ async function exec(m: CompanionCmd): Promise<Reply> {
       prefs = m.prefs;
       await figma.clientStorage.setAsync(STORE.prefs, prefs);
       return {};
-    case "options":
+    case "options": {
+      const was = options();
       figma.root.setPluginData(PD.options, JSON.stringify(m.options));
-      return {};
+      if (m.options.layout !== was.layout) arrangeScreens(figma.root);
+      if (m.options.numbering === was.numbering) return {};
+      const n = await renumberAll();
+      return n ? { text: `${n} ${n === 1 ? "annotation" : "annotations"} renumbered` } : {};
+    }
     case "flow": {
       const sel = picked();
       const steps = order.flatMap((id) => sel.find((n) => n.id === id) ?? []);
@@ -464,6 +476,10 @@ async function exec(m: CompanionCmd): Promise<Reply> {
       docFor.set(pageOf(doc)!.id, m.docId);
       return copyAnnotated(doc, m.id);
     }
+    case "reorder":
+      listOrder = [...m.ids, ...listOrder.filter((id) => !m.ids.includes(id))];
+      await figma.clientStorage.setAsync(STORE.order(fileId), listOrder);
+      return {};
     case "show": {
       const { node } = cardOf(m.id);
       await figma.setCurrentPageAsync(pageOf(node)!);
@@ -491,9 +507,10 @@ function privateNote(id: string): Note {
 /** Plain note card on the current page. */
 async function makeCard(n: Note, extra: Partial<CardData> = {}): Promise<InstanceNode> {
   const comps = await components();
-  const card = variant(comps.card, { Color: n.colour }).createInstance();
+  const d: CardData = { type: "note", ...toNote(n), by: me, ...extra, nodeId: "" };
+  const card = variant(comps.card, { Color: n.colour, Kind: kindOf(d) }).createInstance();
   figma.currentPage.appendChild(card);
-  const d: CardData = { type: "note", ...toNote(n), by: me, ...extra, nodeId: card.id };
+  d.nodeId = card.id;
   write(card, d);
   showCard(card, d);
   return card;
@@ -528,6 +545,36 @@ async function number(card: SceneNode, target: SceneNode): Promise<Reply> {
   return { text: `Annotation ${n} added` };
 }
 
+/** The numbering setting changed: every annotation gets its number under the new rule (C1). Copies in docs are snapshots and keep theirs. */
+async function renumberAll(): Promise<number> {
+  const by = options().numbering;
+  const all = scan();
+  const cards = all.filter(isCard).filter((c) => c.d.type === "annotation" && !c.d.copy);
+  const tops = new Map<string, SceneNode>();
+  for (const c of cards) {
+    const t = await nodeById(markersOf(all, c.d.id)[0]?.d.targetId ?? "");
+    tops.set(c.d.id, t ? topLevel(t) : c.node);
+  }
+  const frames = figma.root.children.flatMap((p) => readingOrder([...new Set(tops.values())].filter((t) => pageOf(t) === p), abs));
+  const next = renumber(
+    cards.map(({ d }) => {
+      const top = tops.get(d.id)!;
+      const page = pageOf(top)?.id ?? "";
+      return { id: d.id, group: by === "frame" ? top.id : by === "page" ? page : `${page}|${d.colour}`, frame: frames.indexOf(top), number: d.number ?? 1, createdAt: d.createdAt };
+    }),
+  );
+  await fonts();
+  let changed = 0;
+  for (const c of cards) {
+    const n = next.get(c.d.id)!;
+    if (n === c.d.number) continue;
+    changed++;
+    write(c.node, (c.d = { ...c.d, number: n }));
+    for (const x of [c.node, ...markersOf(all, c.d.id).map((m) => m.node)]) setProps(x as Drawable, { Number: pad2(n) });
+  }
+  return changed;
+}
+
 function putBeside(card: Drawable, target: SceneNode): void {
   // Inside a Screen section's slot: the card goes into that section's annotation column (HANDOFF-04 §6.4).
   const col = annotationColumnFor(target);
@@ -545,7 +592,7 @@ function putBeside(card: Drawable, target: SceneNode): void {
 
 /** Write a card's content to its layers. Canvas numbers stay two digits, as in the docs. */
 function showCard(card: Drawable, d: CardData): void {
-  setProps(card, { Color: d.colour, Title: d.title || " ", "Show title": !!d.title, Text: d.text, "Show number": d.type === "annotation", Number: pad2(d.number ?? 1) });
+  setProps(card, { Color: d.colour, Kind: kindOf(d), Title: d.title || " ", "Show title": !!d.title, Text: d.text, "Show number": d.type === "annotation", Number: pad2(d.number ?? 1) });
   const body = card.findOne((n) => n.name === "Body");
   if (body && !body.visible) body.visible = true;
 }
@@ -607,10 +654,25 @@ async function addToDoc(doc: FrameNode, ids: string[]): Promise<Reply> {
   if (!cards.length && !screens.size) throw new Told("There is nothing to add: it was deleted, or it is already in a doc.");
   if ([...screens].some((n) => within(doc, n))) throw new Told("The doc is inside that selection. Select the frame you want to add.");
 
+  // E2/E3: a screen with a flow arrow brings its whole flow, as screens and arrows only. Annotated screens also get a Screen section.
+  const edges = await flowEdges(all);
+  const flows: SceneNode[][] = [];
+  const single = new Set<SceneNode>();
+  for (const n of screens) {
+    const flow = flowOf(topLevel(n), edges);
+    if (flow.length < 2) single.add(n);
+    else if (!flows.some((f) => f.includes(flow[0]))) {
+      flows.push(flow);
+      for (const s of flow) if (await annotated(s, all)) single.add(s);
+    }
+  }
+  for (const n of [...single]) if (n !== topLevel(n) && single.has(topLevel(n))) single.delete(n); // its screen is added whole
+
   await figma.setCurrentPageAsync(pageOf(doc)!); // everything is drawn on the current page
   const added: SceneNode[] = [];
-  const rects = [...screens].map((n) => ({ ...abs(n), id: n.id }));
-  for (const { id } of orderChildren({ children: rects } as unknown as NodeLike)) added.push(await addScreen(doc, [...screens].find((n) => n.id === id)!));
+  for (const flow of flows) added.push(await addFlow(doc, flow, edges));
+  const rects = [...single].map((n) => ({ ...abs(n), id: n.id }));
+  for (const { id } of orderChildren({ children: rects } as unknown as NodeLike)) added.push(await addScreen(doc, [...single].find((n) => n.id === id)!));
   for (const c of cards) {
     const area = await notesAreaOf(doc);
     const copy = await makeCard({ ...c.d, id: uuid() }, { copy: c.d.id, by: "" });
@@ -625,19 +687,25 @@ async function addToDoc(doc: FrameNode, ids: string[]): Promise<Reply> {
   return { text: `Added to ${readDetails(doc).title}`, docs: true };
 }
 
+/** A copy of `n` without the plugin's cards and outlines lying in it, nor doc tags; `map`: original id → its copy. */
+function bareCopy(n: SceneNode): { copy: SceneNode; map: Map<string, SceneNode> } {
+  const copy = copyNode(n);
+  const map = pairs(n, copy);
+  if ("findAllWithCriteria" in copy)
+    for (const x of copy.findAllWithCriteria({ pluginData: { keys: [DATA, PD.docId, PD.section, PD.role] } })) {
+      if (x.removed || x.id.startsWith("I")) continue;
+      if (x.getPluginData(DATA)) x.remove();
+      else for (const k of [PD.docId, PD.section, PD.role]) x.setPluginData(k, "");
+    }
+  copy.visible = true;
+  if ("layoutGrow" in copy) ((copy.layoutGrow = 0), (copy.layoutAlign = "INHERIT"));
+  return { copy, map };
+}
+
 /** New Screen section with a copy of `n`, its outlines and its annotations. */
 async function addScreen(doc: FrameNode, n: SceneNode): Promise<FrameNode> {
-  const copy = copyNode(n);
+  const { copy, map } = bareCopy(n); // its own outlines and cards are drawn again below
   try {
-    const map = pairs(n, copy);
-    if ("findAllWithCriteria" in copy)
-      for (const x of copy.findAllWithCriteria({ pluginData: { keys: [DATA, PD.docId, PD.section, PD.role] } })) {
-        if (x.removed || x.id.startsWith("I")) continue;
-        if (x.getPluginData(DATA)) x.remove(); // cards and outlines lying in it; drawn again below
-        else for (const k of [PD.docId, PD.section, PD.role]) x.setPluginData(k, "");
-      }
-    copy.visible = true;
-    if ("layoutGrow" in copy) ((copy.layoutGrow = 0), (copy.layoutAlign = "INHERIT"));
     const marks = scan().filter((i): i is Item<MarkerData | FrameData> => (isMarker(i) || isFrame(i)) && map.has(i.d.targetId) && !map.get(i.d.targetId)!.removed);
     const { sec, area } = await addScreenSection(doc, copy, n.name, marks.some((m) => m.d.targetId === n.id));
     sec.setPluginData(K.source, n.id);
@@ -701,7 +769,7 @@ async function autoCopy(r: Reply, id: string): Promise<Reply> {
   if (!prefs.copyAnnotated || r.note) return r;
   const docs = docNodes(page);
   const doc = docs.length === 1 ? docs[0] : docs.find((d) => d.getPluginData(PD.docId) === docFor.get(page.id));
-  if (!docs.length) return r; // no doc on this page
+  if (!docs.length) return { ...r, makeDoc: { id, title: page.name } }; // main makes one, then copies (F1)
   if (!doc) return { ...r, pickDocFor: { id, pageId: page.id } };
   try {
     const { docs: changed } = await copyAnnotated(doc as FrameNode, id);
@@ -727,21 +795,83 @@ async function copyAnnotated(doc: FrameNode, id: string): Promise<Reply> {
   return { text: `Screen copied into ${readDetails(doc).title}`, docs: targets.length > 0 };
 }
 
+// ---------- flows in docs (E2, E3, F13) ----------
+type Edge = { a: SceneNode; b: SceneNode; d: ArrowData };
+/**
+ * Arrows between screens: a screen counts as connected when any object on it has an arrow. Arrows inside docs
+ * don't count, they join copies.
+ */
+async function flowEdges(all: Item[]): Promise<Edge[]> {
+  const out: Edge[] = [];
+  for (const i of all.filter(isArrow)) {
+    const [x, y] = [await nodeById(i.d.fromId), await nodeById(i.d.toId)];
+    if (!x || !y || insideDoc(x) || insideDoc(y)) continue;
+    const [a, b] = [topLevel(x), topLevel(y)];
+    if (a !== b && pageOf(a) === pageOf(b)) out.push({ a, b, d: i.d });
+  }
+  return out;
+}
+/** Every screen joined to `start` by arrows, either way, in the order the arrows go. */
+function flowOf(start: SceneNode, edges: Edge[]): SceneNode[] {
+  const seen = new Set([start]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const { a, b } of edges)
+      if (seen.has(a) !== seen.has(b)) {
+        seen.add(a).add(b);
+        grew = true;
+      }
+  }
+  const screens = readingOrder([...seen], abs);
+  return flowOrder(screens, edges.filter((e) => seen.has(e.a)).map((e) => [e.a, e.b] as [SceneNode, SceneNode]));
+}
+async function annotated(top: SceneNode, all: Item[]): Promise<boolean> {
+  for (const m of all.filter(isMarker)) {
+    const t = await nodeById(m.d.targetId);
+    if (t && within(t, top)) return true;
+  }
+  return false;
+}
+/** The flow in the doc's Flow section: copies of its screens, without annotations, and its arrows drawn again between them. */
+async function addFlow(doc: FrameNode, screens: SceneNode[], edges: Edge[]): Promise<SceneNode> {
+  const row = await flowRowOf(doc, `Flow: ${screens[0].name} → ${screens[screens.length - 1].name}`);
+  const maps = new Map<SceneNode, Map<string, SceneNode>>();
+  try {
+    for (const s of screens) {
+      const { copy, map } = bareCopy(s);
+      addToFlow(row, copy);
+      maps.set(s, map);
+    }
+    for (const { a, b, d } of edges.filter((e) => maps.has(e.a) && maps.has(e.b))) {
+      const end = (top: SceneNode, id: string) => (maps.get(top)!.get(id) ?? maps.get(top)!.get(top.id)!) as SceneNode;
+      await newArrow(end(a, d.fromId), end(b, d.toId), d.colour);
+    }
+  } catch (e) {
+    for (const m of maps.values()) for (const c of m.values()) if (!c.removed && c.parent === row) c.remove();
+    throw e;
+  }
+  return row.parent as FrameNode;
+}
+
 // ---------- flow arrows ----------
 async function connect(a: SceneNode, b: SceneNode): Promise<Reply> {
   const pair = [a.id, b.id].sort().join();
   // either way round (handoff 03, Q-F2)
   if (scan(figma.currentPage).some((i) => isArrow(i) && [i.d.fromId, i.d.toId].sort().join() === pair)) return { text: `${a.name} → ${b.name} already has an arrow.`, note: NOTHING };
+  await newArrow(a, b, prefs.flowColor);
+  return { text: `Arrow added: ${a.name} → ${b.name}` };
+}
+async function newArrow(a: SceneNode, b: SceneNode, colour: string): Promise<VectorNode> {
   const v = figma.createVector();
   v.name = "Flow arrow";
-  v.strokes = solid(colorByName(prefs.flowColor).hex);
-  v.strokeWeight = 2;
+  v.strokes = solid(colorByName(colour).hex);
+  v.strokeWeight = ARROW_W;
   v.strokeJoin = "ROUND";
   figma.currentPage.appendChild(v);
-  const d: ArrowData = { type: "arrow", fromId: a.id, toId: b.id, colour: prefs.flowColor, ends: "", nodeId: v.id };
+  const d: ArrowData = { type: "arrow", fromId: a.id, toId: b.id, colour, ends: "", nodeId: v.id };
   write(v, d);
   await drawArrow(v, d, a, b);
-  return { text: `Arrow added: ${a.name} → ${b.name}` };
+  return v;
 }
 
 const endsKey = (a: SceneNode, b: SceneNode) => [abs(a), abs(b)].map((r) => [r.x, r.y, r.width, r.height].join()).join(" ");
@@ -788,6 +918,7 @@ async function layout(): Promise<void> {
     if (colour !== i.d.colour) write(i.node, (i.d = { ...i.d, colour }));
     await drawArrow(i.node as VectorNode, i.d, a, b);
     setName(i.node, "Flow arrow");
+    if ((i.node as VectorNode).strokeWeight === 2) (i.node as VectorNode).strokeWeight = ARROW_W; // drawn before E1; a weight set by hand stays
   }
 
   for (const i of here) {
@@ -815,7 +946,9 @@ async function layout(): Promise<void> {
       const n = settle(d.number ?? 1, [node, ...marks.map((m) => m.node)].map(numberOf));
       Object.assign(next, { type: "annotation", number: n, markerIds: marks.map((m) => m.node.id) });
       for (const m of marks) {
-        setProps(m.node as Drawable, { Color: next.colour, Number: pad2(n) });
+        // a tab whose number is being typed (empty, "0") is left alone, else the half-typed value snaps back (C12)
+        const shown = numberOf(m.node);
+        setProps(m.node as Drawable, { Color: next.colour, ...(shown !== undefined && shown !== n ? { Number: pad2(n) } : {}) });
         setName(m.node, `Marker · ${n}`);
       }
       setName(node, `Annotation · ${n}`);
@@ -828,7 +961,7 @@ async function layout(): Promise<void> {
     if (JSON.stringify(next) !== JSON.stringify(d)) {
       write(node, next);
       // only what the plugin decides; hand-typed text stays exactly as typed
-      setProps(node as Drawable, { Color: next.colour, "Show number": next.type === "annotation", ...(next.number ? { Number: pad2(next.number) } : {}) });
+      setProps(node as Drawable, { Color: next.colour, Kind: kindOf(next), "Show number": next.type === "annotation", ...(next.number && !(d.type === "annotation" && numberOf(node) === undefined) && numberOf(node) !== next.number ? { Number: pad2(next.number) } : {}) });
       Object.assign(d, next);
       if (next.type === "note") (delete d.number, delete d.markerIds);
     }
@@ -964,9 +1097,16 @@ function fonts(): Promise<Fonts> {
 }
 
 type Side = (typeof SIDES)[number] | "None";
+const KINDS = ["Annotation", "Note"] as const;
+const kindOf = (d: CardData) => (d.type === "note" ? "Note" : "Annotation");
+/** Component descriptions, shown in Figma's Assets panel and Dev Mode (C6). */
+const CARD_HELP =
+  "Made by the Spud plugin for notes and annotations. Create them from the plugin, then edit the title, text, number and colour right here on the canvas: Spud picks up the change. Move the card anywhere; an annotation's card keeps its distance to its object. Kind=Note is a plain note, Kind=Annotation is linked to an object. Deleting the card deletes the note.";
+const OUTLINE_HELP =
+  "Made by the Spud plugin: the outline around an annotated object, glued to it. The numbered tab can be moved and adjusted: pick its side with the Tab property, and type a new number into it; Spud updates the annotation. Tab=None is a frame (border only, no number). Don't detach it, or Spud stops keeping it on its object.";
 type Comps = { outline: ComponentSetNode; card: ComponentSetNode };
 /** Bump when the components change: both sets are rebuilt and everything drawn is moved onto them. */
-const COMP_VERSION = "4";
+const COMP_VERSION = "5";
 
 /** The variant with these values, else the default one. */
 function variant(set: ComponentSetNode, want: Record<string, string>): ComponentNode {
@@ -1008,12 +1148,19 @@ async function componentSets(f: Fonts): Promise<Comps> {
 /** Move everything drawn in the file onto the new sets, keeping its content, tab side, size and place. */
 function repoint(comps: Comps): void {
   const all = scan();
+  // What was typed on the canvas while the plugin was closed wins: resetOverrides below would undo it (C12).
+  for (const c of all.filter(isCard)) {
+    const shown = [c.node, ...markersOf(all, c.d.id).map((m) => m.node)];
+    c.d = { ...c.d, title: layerText(c.node, "Title") ?? c.d.title, text: layerText(c.node, "Text") ?? c.d.text, colour: settle(c.d.colour, shown.map(colourOf)) };
+    if (c.d.type === "annotation") c.d.number = settle(c.d.number ?? 1, shown.map(numberOf));
+    write(c.node, c.d);
+  }
   const cards = new Map(all.filter(isCard).map((i) => [i.d.id, i.d]));
   for (const i of all) {
     if (isArrow(i)) continue;
     const { width, height } = i.node;
     if (isCard(i)) {
-      const main = variant(comps.card, { Color: i.d.colour });
+      const main = variant(comps.card, { Color: i.d.colour, Kind: kindOf(i.d) });
       let card = i.node;
       if (card.type === "INSTANCE") {
         card.swapComponent(main);
@@ -1085,7 +1232,7 @@ function migrateData(): void {
   for (const v of figma.root.findAllWithCriteria({ types: ["VECTOR"], pluginData: { keys: [OLD.from] } })) {
     if (!v.getPluginData(OLD.from) || v.id.startsWith("I")) continue;
     const hex = hexOf(v);
-    const d: ArrowData = { type: "arrow", fromId: v.getPluginData(OLD.from), toId: v.getPluginData(OLD.to), colour: ANNOTATION_COLORS.find((c) => c.hex === hex)?.name ?? ANNOTATION_COLORS[0].name, ends: "", nodeId: v.id };
+    const d: ArrowData = { type: "arrow", fromId: v.getPluginData(OLD.from), toId: v.getPluginData(OLD.to), colour: ANNOTATION_COLORS.find((c) => c.hex === hex)?.name ?? "Yellow", ends: "", nodeId: v.id };
     // Still where it was drawn: keep its shape. Otherwise the next pass redraws it.
     const [a, b] = [d.fromId, d.toId].map((id) => pageOf(v)?.findOne((n) => n.id === id));
     if (a && b && v.getPluginData(OLD.route) === JSON.stringify(route(abs(a), abs(b)))) d.ends = endsKey(a, b);
@@ -1124,6 +1271,7 @@ function outlineSet(f: Fonts, page: PageNode): ComponentSetNode {
   );
   const set = figma.combineAsVariants(variants, page);
   set.name = "Annotation outline";
+  set.description = OUTLINE_HELP;
   set.setPluginData(K.kind, "component");
   const key = set.addComponentProperty("Number", "TEXT", "01");
   for (const v of set.children as ComponentNode[]) {
@@ -1133,9 +1281,10 @@ function outlineSet(f: Fonts, page: PageNode): ComponentSetNode {
   return set;
 }
 
-/** Variant Color; properties Number, Show number (off = plain note), Title, Show title, Text. Fonts must be loaded. */
+/** Variants Color × Kind (a Note is muted, D6); properties Number, Show number (off = plain note), Title, Show title, Text. Fonts must be loaded. */
 function cardSet(f: Fonts, page: PageNode): ComponentSetNode {
-  const variants = ANNOTATION_COLORS.map((c, i) => {
+  const variants = ANNOTATION_COLORS.flatMap((full, i) => KINDS.map((kind, row) => {
+    const c = kind === "Note" ? { ...full, hex: muted(full.hex), on: CARD_BODY.text } : full;
     const card = autoFrame("Card", "VERTICAL", 0, 0, CARD_BODY.fill);
     card.itemSpacing = 0;
     card.counterAxisSizingMode = "FIXED";
@@ -1165,12 +1314,14 @@ function cardSet(f: Fonts, page: PageNode): ComponentSetNode {
     t.textAutoResize = "HEIGHT";
     page.appendChild(card);
     card.x = i * (CARD_W + 40);
+    card.y = row * 400;
     const comp = figma.createComponentFromNode(card);
-    comp.name = `Color=${c.name}`;
+    comp.name = `Color=${full.name}, Kind=${kind}`;
     return comp;
-  });
+  }));
   const set = figma.combineAsVariants(variants, page);
   set.name = "Annotation card";
+  set.description = CARD_HELP;
   set.setPluginData(K.kind, "component");
   const num = set.addComponentProperty("Number", "TEXT", "01");
   const showNum = set.addComponentProperty("Show number", "BOOLEAN", true);
@@ -1258,7 +1409,7 @@ export async function annotationsIn(root: SceneNode): Promise<Annotation[]> {
 export const isPluginNode = (n: SceneNode): boolean => !!(n.getPluginData(DATA) || n.getPluginData(K.kind));
 
 /**
- * PNG of `n` with the outlines (annotations and frames) of objects inside it drawn on top. The outlines live on the page,
+ * PNG of `n` with the outlines (annotations and frames) of objects inside it, and arrows between them, drawn on top. The outlines live on the page,
  * not in the frame, so this exports a temporary group of copies and removes it again; the canvas is untouched.
  */
 export async function exportWithOutlines(n: SceneNode, settings: ExportSettingsImage): Promise<Uint8Array> {
@@ -1271,6 +1422,12 @@ export async function exportWithOutlines(n: SceneNode, settings: ExportSettingsI
     if (within(o, n)) continue; // one inside n is exported with it already
     const t = await figma.getNodeByIdAsync(d.targetId);
     if (t && within(t, n) && !o.removed) outlines.push(o);
+  }
+  // E5: a flow exports as one image, with the arrows between its screens
+  for (const { node: v, d } of scan(page).filter(isArrow)) {
+    if (within(v, n) || v.removed) continue;
+    const [a, b] = [await figma.getNodeByIdAsync(d.fromId), await figma.getNodeByIdAsync(d.toId)];
+    if (a && b && within(a, n) && within(b, n)) outlines.push(v);
   }
   if (!outlines.length) return n.exportAsync(settings);
   const copies: SceneNode[] = [];

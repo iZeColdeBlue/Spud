@@ -26,6 +26,9 @@ const C = { text: "#0D1321", muted: "#5A6072", line: "#C9CCD3", head: "#EEF1F8",
 const INNER = 1072;
 const BESIDE = 432;
 const GAP = 40;
+/** between the screens of a flow, room for its arrows; a flow screen is at most this tall */
+const FLOW_GAP = 120;
+const FLOW_H = 640;
 
 export function canvasOptions(): CanvasOptions {
   const raw = figma.root.getPluginData(PD.options);
@@ -386,6 +389,7 @@ function arrange(sec: FrameNode, below: boolean): void {
   row.itemSpacing = below ? 16 : GAP;
   row.layoutSizingHorizontal = "FILL";
   row.layoutSizingVertical = "HUG";
+  if (!below && area.layoutWrap === "WRAP") area.layoutWrap = "NO_WRAP"; // wrapping is for rows only
   area.layoutMode = below ? "HORIZONTAL" : "VERTICAL";
   if (below) {
     area.layoutWrap = "WRAP";
@@ -397,6 +401,16 @@ function arrange(sec: FrameNode, below: boolean): void {
   }
   area.layoutSizingVertical = "HUG";
   for (const c of kids(area)) if (c.type === "INSTANCE") fitCard(c);
+}
+/** Settings › Screen layout changed: every Screen section is laid out again, not only new ones (C4). */
+export function arrangeScreens(root: DocumentNode | PageNode): void {
+  const { layout } = canvasOptions();
+  for (const doc of docNodes(root))
+    for (const sec of sections(doc, "screen")) {
+      const slot = roleNodes(sec).find((n) => roleOf(n) === "slot");
+      const screen = slot && kids(slot)[0];
+      arrange(sec, layout === "below" || (layout === "auto" && !!screen && screen.width > screen.height));
+    }
 }
 /** Width of an annotation card in its area: the whole column, or a third of the row. */
 export function fitCard(card: InstanceNode): void {
@@ -422,12 +436,14 @@ function compareSection(f: Fonts): FrameNode {
   }
   return sec;
 }
-/** Screens in a row (§7.2 F); people join them with the plugin's flow arrows. */
-function flowSection(f: Fonts): FrameNode {
+/** Screens in a row that wraps (§7.2 F), joined by the plugin's flow arrows. */
+function flowSection(f: Fonts, name = "Flow"): FrameNode {
   const sec = section(f, "flow");
-  append(sec, headingText(f, "Flow"));
-  const row = tag(stack("Screens", "HORIZONTAL", 84), "flow");
-  append(sec, row, false);
+  append(sec, headingText(f, name));
+  const row = tag(stack("Screens", "HORIZONTAL", FLOW_GAP), "flow");
+  append(sec, row);
+  row.layoutWrap = "WRAP";
+  row.counterAxisSpacing = FLOW_GAP;
   row.appendChild(guide(f, "_Flow hint", 480, 320, "Place screens here side by side, then join them with Flow arrow in the plugin."));
   return sec;
 }
@@ -504,6 +520,22 @@ export async function addScreenSection(doc: FrameNode, copy: SceneNode, name: st
     throw e;
   }
   return { sec, area: roleNodes(sec).find((n) => roleOf(n) === "annotations") as FrameNode };
+}
+/** Row of the doc's empty Flow section, or of a new one after the screens (E2, F13). */
+export async function flowRowOf(doc: FrameNode, name: string): Promise<FrameNode> {
+  const row = (sec: SceneNode) => roleNodes(sec).find((n) => roleOf(n) === "flow") as FrameNode | undefined;
+  const empty = sections(doc, "flow").find((s) => s.parent === doc && row(s) && !kids(row(s)!).length);
+  if (empty) return row(empty)!;
+  const sec = flowSection(await fonts(), name);
+  placeSection(doc, sec, doc.children.filter((n) => ["screen", "table", "flow"].includes(sectionOf(n) ?? "")).pop());
+  return row(sec)!;
+}
+/** A screen into a flow row, scaled down to fit. */
+export function addToFlow(row: FrameNode, copy: SceneNode): void {
+  const k = Math.min(1, FLOW_H / copy.height, INNER / copy.width);
+  if (k < 1 && "rescale" in copy) copy.rescale(k);
+  row.appendChild(copy);
+  syncHints(row.parent as FrameNode);
 }
 /** The doc's Notes section; made when there is none. */
 export async function notesAreaOf(doc: FrameNode): Promise<FrameNode> {

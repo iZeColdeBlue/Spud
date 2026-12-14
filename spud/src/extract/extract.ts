@@ -140,9 +140,12 @@ function collectItems(container: NodeLike, ctx: Ctx): Item[] {
       case "label":
         out.push({ kind: "heading", level: 3, node: child });
         continue;
-      case "flow":
-        for (const n of orderChildren(child)) if (!isSkipped(n)) out.push({ kind: "image", node: n, alt: n.name });
+      case "flow": {
+        // one image of the whole row, arrows included (E5)
+        const screens = orderChildren(child).filter((n) => !isSkipped(n));
+        if (screens.length) out.push({ kind: "image", node: child, alt: screens.map((n) => n.name).join(" → ") });
         continue;
+      }
       case "notes":
         out.push(...noteItems(child));
         continue;

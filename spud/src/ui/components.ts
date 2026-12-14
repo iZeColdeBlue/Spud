@@ -260,15 +260,15 @@ export function dialog(m: { kind: BannerModel["kind"]; title: string; body: Chil
 }
 
 // ---------- headers ----------
-export function progressHeader(n: number): HTMLDivElement {
+export function progressHeader(n: number, of = 3): HTMLDivElement {
   return h(
     "div",
     { class: "progress-hdr" },
-    h("div", { class: "progress-row" }, h("span", { class: "label" }, "Setup progress"), h("span", { class: "label" }, `${n} / 4`)),
+    h("div", { class: "progress-row" }, h("span", { class: "label" }, "Setup progress"), h("span", { class: "label" }, `${n} / ${of}`)),
     h(
       "div",
-      { class: "bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "4", "aria-valuenow": String(n), "aria-label": "Setup progress" },
-      h("div", { class: "bar-fill", style: `width:${n * 25}%` }),
+      { class: "bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(of), "aria-valuenow": String(n), "aria-label": "Setup progress" },
+      h("div", { class: "bar-fill", style: `width:${Math.round((n / of) * 100)}%` }),
     ),
   );
 }

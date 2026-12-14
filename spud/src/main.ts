@@ -4,7 +4,7 @@ import * as companion from "./extract/companionHost";
 import { watchHints } from "./extract/docHost";
 import { buildDoc } from "./build";
 import { normalizeFolder } from "./paths";
-import type { BuiltPayload, DocInfo, UIToMain } from "./messages";
+import { DEFAULT_SECTIONS, EMPTY_DETAILS, type BuiltPayload, type DocInfo, type UIToMain } from "./messages";
 
 declare const __html__: string;
 
@@ -26,7 +26,15 @@ function postSelection(): void {
 const postReply = (r: companion.Reply | null) => {
   if (r?.text) host.post({ type: "announce", ...r, text: r.text });
   if (r?.docs) refreshDocs().catch(postError); // counts on the doc cards
+  if (r?.makeDoc) autoDoc(r.makeDoc).catch(postError);
 };
+/** Copy annotated screens is on and the page has no doc: a default one, from the New doc template (F1). */
+async function autoDoc({ id, title }: { id: string; title: string }): Promise<void> {
+  await refreshDocs();
+  const docId = await host.newDoc({ ...EMPTY_DETAILS, title, sections: DEFAULT_SECTIONS, add: [] }, docs.map((d) => d.relPath), false);
+  const r = await companion.run({ type: "copyAnnotated", docId, id });
+  postReply({ ...r, text: `Doc "${title}" created. ${r.text ?? ""}`.trim(), docs: true });
+}
 companion.onState((state) => host.post({ type: "companion", state }));
 const postError = (e: unknown) => host.post({ type: "error", message: e instanceof Error ? e.message : String(e) });
 
@@ -128,6 +136,9 @@ async function handle(m: UIToMain): Promise<void> {
     }
     case "companion":
       postReply(await companion.run(m.cmd));
+      return;
+    case "resize":
+      await host.resize(m.width, m.height, m.save);
       return;
   }
 }

@@ -61,7 +61,7 @@ figma.on = (e, fn) => { (heard[e] = heard[e] || []).push(fn); on[e] = (x) => hea
 let selected = [];
 Object.defineProperty(page, "selection", { get: () => selected, set: (ns) => { selected = ns; setTimeout(() => { on.selectionchange && on.selectionchange(); draw(); }); } });
 figma.showUI = () => {};
-figma.ui = { postMessage: (m) => { f.contentWindow.postMessage({ pluginMessage: m }, "*"); save(); draw(); } };
+figma.ui = { postMessage: (m) => { f.contentWindow.postMessage({ pluginMessage: m }, "*"); save(); draw(); }, resize: (w, h) => { f.style.width = w + "px"; f.style.height = h + "px"; } };
 const add = (type, name, parent, o = {}) => { const n = new H.Node(type, name); Object.assign(n, o); parent.appendChild(n); return n; };
 ["Cart", "Checkout / Payment form", "Receipt"].forEach((n, i) => { const s = add("FRAME", n, page, { x: i * 600, width: 400, height: 800 }); if (i === 1) for (const b of ["Card number field", "Pay button"]) add("INSTANCE", b, s); });
 if (!qs.has("nodocs"))

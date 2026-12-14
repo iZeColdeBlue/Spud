@@ -88,7 +88,7 @@ import {
 } from "./logic";
 
 type Route =
-  | "loading" | "splash" | "choice" | "account" | "repo" | "token" | "connect" | "branch"
+  | "loading" | "splash" | "choice" | "account" | "repo" | "token" | "branch"
   | "home" | "companion" | "notes" | "settings" | "fileSetUp" | "docForm";
 type TestState = "untested" | "testing" | "ok" | "error";
 
@@ -179,6 +179,8 @@ type DocForm = FormFields & {
   add: string[];
   addName: string;
   issueDraft: string;
+  /** Additional information being typed, before Add (F5) */
+  infoDraft: InfoItem;
   infoOpen: boolean;
   sectionsOpen: boolean;
 };
@@ -325,11 +327,11 @@ function onBannerAction(a: string) {
   if (a === "retry") return S.route === "home" ? refresh() : undefined;
   if (a === "replaceToken") {
     // On Connect and screen 15 the token field is right there: go to it instead of the Settings token card.
-    const t = document.querySelector<HTMLInputElement>("#c-token, #fs-token");
+    const t = document.querySelector<HTMLInputElement>("#token, #fs-token");
     return t ? (t.focus(), t.select()) : openTokenEdit();
   }
   if (a === "openSettings") return openSettings();
-  if (a === "changeBranch") return S.route === "connect" ? openBranchGuide() : (openSettings(), document.getElementById("s-branch")?.focus());
+  if (a === "changeBranch") return S.route === "token" ? openBranchGuide() : (openSettings(), document.getElementById("s-branch")?.focus());
   if (a === "setupGitHub") return startSetup();
 }
 
@@ -428,7 +430,13 @@ function vAccount() {
 
 // ---------- 05 step 2 repository ----------
 function vRepo() {
-  const p = guardedPrimary("I added the repository", () => [S.draft.link], () => go("token"));
+  const next = () => {
+    if (parseRepoLink(S.draft.link)) return ((S.linkError = ""), go("token"));
+    S.linkError = "That doesn't look like a repository link. Use github.com/owner/name.";
+    render();
+    document.getElementById("repo-link")?.focus();
+  };
+  const p = guardedPrimary("I added the repository", () => [S.draft.link], next);
   return screen({
     header: progressHeader(2),
     body: [
@@ -451,9 +459,10 @@ function vRepo() {
         ]),
         extLink("Full guide with screenshots", LINKS.guideRepo),
       ]),
+      banner({ kind: "info", title: "It needs a first commit", body: "Spud can't save into an empty repository. Make sure it has at least one file, for example a README: tick \"Add a README\" when you create it, or add any file on GitHub." }, onBannerAction),
     ],
     footer: [
-      field({ id: "repo-link", label: "Repository link", required: true, value: S.draft.link, placeholder: "https://github.com/your-name/design-docs", onInput: (v) => ((S.draft.link = v), p.update()) }),
+      field({ id: "repo-link", label: "Repository link", required: true, value: S.draft.link, placeholder: "https://github.com/your-name/design-docs", error: S.linkError, onInput: (v) => ((S.draft.link = v), p.update()) }),
       footerRow(backBtn(() => go("account")), p.b),
     ],
   });
@@ -461,14 +470,21 @@ function vRepo() {
 
 // ---------- 06 step 3 token ----------
 function vToken() {
-  // The link or token may have changed since the last test, so Connect starts untested.
-  const p = guardedPrimary("I added my token", () => [S.draft.token], () => (resetTest(), go("connect")));
+  const testing = S.test === "testing";
+  const p = guardedPrimary(testing ? "Testing…" : "Test connection & finish", () => [S.draft.token], continueFromConnect, { busy: testing });
   return screen({
     header: progressHeader(3),
     body: [
       heading(2, "Add an access token"),
       h("p", { class: "lead" }, "The plugin needs a key to write to your repository, a fine-grained access token. This grants the plugin access to your repository."),
-      h("p", { class: "small-muted" }, "Your access token stays on this computer. It is never saved in the Figma file."),
+      banner(
+        {
+          kind: "info",
+          title: "What the token needs",
+          body: "Access to only the repository from step 2, and one permission: Contents, set to Read and write. Nothing else. Pick any expiration; when the token runs out, Spud asks you for a new one. The token stays on this computer and is never saved in the Figma file.",
+        },
+        onBannerAction,
+      ),
       howTo("token", "How to create an access token", [
         ghWindow("github.com/settings/personal-access-tokens/new", [
           { label: "Token name", value: "Figma access token", badge: 1 },
@@ -490,13 +506,22 @@ function vToken() {
       ]),
     ],
     footer: [
-      field({ id: "token", label: "Fine-grained token", type: "password", required: true, value: S.draft.token, placeholder: "github_pat_…", onInput: (v) => ((S.draft.token = v), p.update()) }),
+      field({ id: "token", label: "Fine-grained token", type: "password", required: true, value: S.draft.token, placeholder: "github_pat_…", onInput: (v) => ((S.draft.token = v), p.update(), resetTest()) }),
+      S.draft.branchSaved
+        ? field({ id: "c-branch", label: "Branch", optional: true, value: S.draft.branch, placeholder: "design-docs", help: "A parallel copy of your repository, separate from other work.", onInput: (v) => ((S.draft.branch = v), resetTest()) })
+        : h(
+            "button",
+            { type: "button", class: "row-link", onclick: openBranchGuide },
+            h("span", {}, icon("branch", 16, 1.7), h("span", { class: "row-link-t" }, "Set up a branch"), h("span", { class: "opt", style: "margin:0" }, "(optional)")),
+            icon("chevron", 16, 1.7),
+          ),
+      ...S.testBanners.map((b) => banner(b, onBannerAction)),
       footerRow(backBtn(() => go("repo")), p.b),
     ],
   });
 }
 
-// ---------- 07–10 step 4 connect ----------
+// ---------- step 3 continued: test the connection on the token screen (A6) ----------
 function resetTest() {
   if (S.test === "untested" && !S.linkError) return;
   S.test = "untested";
@@ -509,11 +534,9 @@ async function testConnection(): Promise<boolean> {
   if (S.test === "testing") return false;
   const parsed = parseRepoLink(S.draft.link);
   if (!parsed) {
-    S.linkError = "That doesn't look like a repository link. Use github.com/owner/name.";
     S.test = "error";
-    S.testBanners = [];
+    S.testBanners = [{ kind: "error", title: "Repository link", body: "That doesn't look like a repository link. Go back and use github.com/owner/name." }];
     render();
-    document.getElementById("c-link")?.focus();
     return false;
   }
   S.linkError = "";
@@ -532,7 +555,7 @@ async function testConnection(): Promise<boolean> {
     S.tokenExpires = c.tokenExpires;
     S.tokenValid = true;
     const days = c.tokenExpires ? ` Token expires in ${daysUntil(c.tokenExpires)} days.` : "";
-    S.testBanners = [{ kind: "success", title: "Connected", body: `Can read and write ${parsed.owner}/${parsed.repo}.${days}` }];
+    S.testBanners = [{ kind: "success", title: "Everything works", body: `Spud can read and write ${parsed.owner}/${parsed.repo}.${days} Setup is done.` }];
     const br = S.draft.branch.trim();
     if (br && !(await c.branchExists(br)))
       S.testBanners.push({ kind: "info", title: "Branch will be created", body: `${br} does not exist yet. It is created on your first sync.` });
@@ -553,9 +576,10 @@ async function continueFromConnect() {
     if (!(await testConnection())) return;
     // Leave "Connected" up long enough to read; a second click skips the wait.
     await new Promise((r) => setTimeout(r, 1500));
-    if (S.route !== "connect" || (S.test as TestState) !== "ok") return;
+    if (S.route !== "token" || (S.test as TestState) !== "ok") return;
   }
   const parsed = parseRepoLink(S.draft.link)!;
+  // the folder is "docs" unless changed in Settings
   saveFile({ mode: "github", owner: parsed.owner, repo: parsed.repo, branch: S.draft.branch.trim(), docsFolder: normalizeFolder(S.draft.folder) || "docs" });
   saveUser({ token: S.draft.token.trim(), tokenExpires: S.tokenExpires?.toISOString() ?? "" });
   go("companion");
@@ -567,55 +591,10 @@ function openBranchGuide() {
   go("branch");
 }
 
-function vConnect() {
-  const testing = S.test === "testing";
-  const cont = guardedPrimary(testing ? "Testing…" : "Test connection & continue", () => [S.draft.link, S.draft.token], continueFromConnect, { busy: testing });
-  const changed = (k: "link" | "token" | "folder" | "branch") => (v: string) => {
-    S.draft[k] = v;
-    cont.update();
-    resetTest();
-  };
-  return screen({
-    header: progressHeader(4),
-    body: [
-      heading(2, "Confirm information"),
-      h("p", { class: "lead" }, "Confirm the information you added, you can still change them later."),
-      field({ id: "c-link", label: "Repository link", required: true, value: S.draft.link, placeholder: "https://github.com/your-name/design-docs", error: S.linkError, onInput: changed("link") }),
-      field({ id: "c-token", label: "Fine-grained token", type: "password", required: true, value: S.draft.token, placeholder: "github_pat_…", onInput: changed("token") }),
-      field({
-        id: "c-folder",
-        label: "Folder",
-        optional: true,
-        value: S.draft.folder,
-        placeholder: "docs",
-        help: "The folder in your repository where all docs are saved, so you can find them later. Leave it empty to use \"docs\".",
-        onInput: changed("folder"),
-      }),
-      S.draft.branchSaved
-        ? field({
-            id: "c-branch",
-            label: "Branch",
-            optional: true,
-            value: S.draft.branch,
-            placeholder: "design-docs",
-            help: "A parallel copy of your repository, separate from other work.",
-            onInput: changed("branch"),
-          })
-        : h(
-            "button",
-            { type: "button", class: "row-link", onclick: openBranchGuide },
-            h("span", {}, icon("branch", 16, 1.7), h("span", { class: "row-link-t" }, "Set up a branch"), h("span", { class: "opt", style: "margin:0" }, "(optional)")),
-            icon("chevron", 16, 1.7),
-          ),
-    ],
-    footer: [...S.testBanners.map((b) => banner(b, onBannerAction)), footerRow(backBtn(() => go("token")), cont.b)],
-  });
-}
-
 // ---------- 11 branch guide ----------
 function vBranch() {
   return screen({
-    header: progressHeader(4),
+    header: progressHeader(3),
     body: [
       heading(2, "Add a branch", true),
       h("p", { class: "lead" }, "A branch is a parallel copy of your repository. Docs saved on their own branch stay apart from other work until you merge them."),
@@ -646,14 +625,15 @@ function vBranch() {
         onInput: (v) => (S.draft.branchGuide = v),
       }),
       footerRow(
-        backBtn(() => go("connect")),
+        backBtn(() => go("token")),
         primaryBtn("Save branch", {
           onClick: () => {
             const v = S.draft.branchGuide.trim();
             if (v !== S.draft.branch.trim()) S.testBanners = S.testBanners.filter((b) => b.title !== "Branch will be created");
             S.draft.branch = v;
             S.draft.branchSaved = true;
-            go("connect");
+            resetTest();
+            go("token");
           },
         }),
       ),
@@ -762,7 +742,7 @@ function listHead(): HTMLElement {
     h(
       "div",
       { class: "list-tools" },
-      isLocal() ? null : inLink("Download all", () => startBuild("zip")),
+      isLocal() || !S.docs.length ? null : inLink("Download all", () => startBuild("zip")),
       h(
         "button",
         { type: "button", id: "refresh-btn", class: "icon-btn hdr", "aria-label": "Refresh docs", title: "Refresh", "aria-busy": busy ? "true" : undefined, onclick: () => !S.busy && refresh() },
@@ -937,7 +917,7 @@ const fieldsOf = (f: FormFields): FormFields => ({ title: f.title.trim(), descri
 /** No doc: New doc, optionally with something to put in it. A doc: Edit details (48), filled in from the doc. */
 function openForm(d?: DocInfo, add?: { ids: string[]; name: string }) {
   const base = d ? { title: d.title, ...structuredClone(d.details) } : { title: "", ...EMPTY_DETAILS };
-  S.form = { ...base, sections: SECTIONS.filter((x) => x.on).map((x) => x.type), docId: d?.docId, removed: [], add: add?.ids ?? [], addName: add?.name ?? "", issueDraft: "", infoOpen: base.info.length > 0, sectionsOpen: true };
+  S.form = { ...base, sections: SECTIONS.filter((x) => x.on).map((x) => x.type), docId: d?.docId, removed: [], add: add?.ids ?? [], addName: add?.name ?? "", issueDraft: "", infoDraft: { title: "", text: "" }, infoOpen: base.info.length > 0, sectionsOpen: true };
   if (d) S.form.initial = JSON.stringify(fieldsOf(S.form));
   S.notice = null;
   go("docForm");
@@ -955,8 +935,12 @@ function formBlocked(f: DocForm): string {
   if (f.docId && JSON.stringify(fieldsOf(withDraft(f))) === f.initial) return "Nothing has changed yet";
   return "";
 }
-/** A link still in the input counts as added, so it isn't lost on Create / Save. */
-const withDraft = (f: DocForm): DocForm => (f.issueDraft.trim() ? { ...f, issues: [...f.issues, f.issueDraft.trim()] } : f);
+/** A link or information still in the inputs counts as added, so it isn't lost on Create / Save. */
+const withDraft = (f: DocForm): DocForm => ({
+  ...f,
+  issues: f.issueDraft.trim() ? [...f.issues, f.issueDraft.trim()] : f.issues,
+  info: hasInfo(f.infoDraft) ? [...f.info, { ...f.infoDraft }] : f.info,
+});
 
 function submitForm() {
   const f = S.form;
@@ -1011,10 +995,15 @@ function vDocForm() {
     f.issueDraft = "";
     render();
   };
-  const issue = field({ id: "f-issue", label: "Related issue", optional: true, value: f.issueDraft, placeholder: "https://github.com/…/issues/142", help: "Link to the GitHub issue this change belongs to, so developers find the discussion.", onInput: (v) => set({ issueDraft: v }) });
-  (issue.querySelector("input") as HTMLInputElement).onkeydown = (e) => {
+  const issue = field({ id: "f-issue", label: "Related issue", optional: true, value: f.issueDraft, placeholder: "https://github.com/…/issues/142", help: "Paste a link and add it. Add as many as you like, one at a time.", onInput: (v) => set({ issueDraft: v }) });
+  const issueInput = issue.querySelector("input") as HTMLInputElement;
+  issueInput.onkeydown = (e) => {
     if (e.key === "Enter") (e.preventDefault(), addIssue());
   };
+  // F4: paste → Add → into the list below, the field empties
+  const issueRow = h("div", { class: "input-row" });
+  issueInput.replaceWith(issueRow);
+  issueRow.append(issueInput, secondaryBtn("Add", { id: "f-issue-add", onClick: () => (addIssue(), document.getElementById("f-issue")?.focus()) }));
   if (f.issues.length)
     issue.append(
       h(
@@ -1046,56 +1035,44 @@ function vDocForm() {
       ),
     );
 
+  // F5: same pattern as the links: title + text → Add → listed like a note, the fields empty
   const addInfo = () => {
-    f.info = [...f.info, { title: "", text: "" }];
+    if (!hasInfo(f.infoDraft)) return document.getElementById("f-info-t")?.focus();
+    f.info = [...f.info, { ...f.infoDraft }];
+    f.infoDraft = { title: "", text: "" };
     render();
-    document.getElementById(`f-info-${f.info.length - 1}-t`)?.focus();
+    document.getElementById("f-info-t")?.focus();
   };
-  const infoItem = (x: InfoItem, i: number) =>
+  const infoEntry = (x: InfoItem, i: number) =>
     h(
-      "div",
-      { class: "card info-item", role: "group", "aria-label": `Information ${i + 1}` },
-      field({ id: `f-info-${i}-t`, label: "Title", value: x.title, placeholder: "Why are we changing it?", onInput: (v) => ((x.title = v), syncSubmit()) }),
-      areaField(`f-info-${i}-n`, "Note", x.text, "Write it like a note. It becomes a Text section.", (v) => (x.text = v), undefined, false),
+      "li",
+      { class: "note static" },
       h(
-        "button",
-        {
-          type: "button",
-          class: "ghost",
-          "aria-label": `Remove information ${i + 1}`,
-          onclick: () => {
-            if (x.id) f.removed.push(x.id);
-            f.info = f.info.filter((y) => y !== x);
-            render();
-            document.getElementById("f-info-add")?.focus();
-          },
-        },
-        icon("trash", 16, 1.8),
-        "Remove",
+        "div",
+        { class: "note-head" },
+        h("span", { class: "title3" }, x.title.trim() || "Additional information"),
+        iconBtn("trash", "Remove", `Remove ${x.title.trim() || `information ${i + 1}`}`, () => {
+          if (x.id) f.removed.push(x.id);
+          f.info = f.info.filter((y) => y !== x);
+          render();
+          document.getElementById("f-info-t")?.focus();
+        }),
       ),
+      x.text.trim() ? h("p", { class: "note-t" }, x.text) : null,
     );
   const info = h(
     "section",
     { class: "form-group" },
-    listHeading({
-      id: "f-info",
-      text: "Additional information",
-      optional: true,
-      open: f.infoOpen,
-      controls: "f-info-body",
-      onToggle: () => {
-        f.infoOpen = !f.infoOpen;
-        if (f.infoOpen && !f.info.length) f.info = [{ title: "", text: "" }]; // ready to type
-        render();
-      },
-    }),
+    listHeading({ id: "f-info", text: "Additional information", optional: true, count: f.info.length || undefined, open: f.infoOpen, controls: "f-info-body", onToggle: () => ((f.infoOpen = !f.infoOpen), render()) }),
     f.infoOpen
       ? h(
           "div",
           { class: "form-group", id: "f-info-body" },
           h("span", { class: "help" }, "Anything else the doc should say, written like a note: a title and the text. Each one becomes a Text section."),
-          ...f.info.map(infoItem),
-          h("button", { type: "button", id: "f-info-add", class: "ghost blue", onclick: addInfo }, icon("plus", 16, 2), "Add information"),
+          field({ id: "f-info-t", label: "Title", value: f.infoDraft.title, placeholder: "Why are we changing it?", onInput: (v) => ((f.infoDraft.title = v), syncSubmit()) }),
+          areaField("f-info-n", "Note", f.infoDraft.text, "Write it like a note. It becomes a Text section.", (v) => (f.infoDraft.text = v)),
+          secondaryBtn("Add", { id: "f-info-add", iconBefore: "plus", onClick: addInfo }),
+          f.info.length ? h("ul", { class: "notes", "aria-label": "Additional information" }, ...f.info.map(infoEntry)) : null,
         )
       : null,
   );
@@ -1527,7 +1504,7 @@ function vNotes() {
     h(
       "main",
       { class: "screen-body" },
-      h("div", { class: "notes-head" }, h("div", { class: "list-head" }, heading(1, `Notes ${countText(listed().length)}`.trim()), plain ? deleteAllBtn(plain) : null), h("span", { class: "help" }, "Drag a note onto the canvas to place it. Write new ones in Companion.")),
+      h("div", { class: "notes-head" }, h("div", { class: "list-head" }, heading(1, `Notes ${countText(listed().length)}`.trim()), plain ? deleteAllBtn(plain) : null), h("span", { class: "help" }, "Drag a note onto the canvas to place it, or up and down to reorder. Click a placed note to find it on the canvas. Write new ones in Companion.")),
       noticeBanner(),
       S.undo.length
         ? banner({ kind: "info", title: `${plural(S.undo.length, "note")} deleted`, body: "Figma's undo doesn't cover notes that aren't on the canvas.", link: { label: "Undo", action: "undo" }, dismiss: "dismiss" }, (a) => {
@@ -1539,12 +1516,31 @@ function vNotes() {
         : null,
       object ? callout(object, null, h("span", { class: "help" }, "Annotate links a note to it.")) : null,
       ...(plain ? [noteList(plain, object)] : groups.map((g) => noteGroup(g, object))),
+      groups.length ? null : h("div", { class: "empty" }, h("p", { class: "empty-title" }, "No notes yet."), h("p", { class: "lead" }, "Write one in Companion, or select an object there to annotate it.")),
     ),
   );
 }
 
 type NoteGroup = { key: string; name: string; list: CanvasNote[] };
-const noteList = (g: NoteGroup, object: string) => h("ul", { class: "notes", id: "list-" + g.key }, ...g.list.map((x) => noteItem(x, g.key, object)));
+const noteList = (g: NoteGroup, object: string) => h("ul", { class: "notes", id: "list-" + g.key }, ...g.list.map((x) => noteItem(x, g, object)));
+/** the note being dragged inside the list (D7) */
+let dragging: { id: string; key: string } | null = null;
+/** Move `id` to where `onto` is, within one group, and keep that order. */
+function reorder(g: NoteGroup, id: string, onto: string) {
+  const ids = g.list.map((n) => n.id);
+  const to = ids.indexOf(onto);
+  ids.splice(ids.indexOf(id), 1);
+  ids.splice(to, 0, id);
+  // the group's notes swap places among themselves; the rest of the list stays put
+  const sorted = <T extends { id: string }>(l: T[]) => {
+    const mine = ids.flatMap((id) => l.filter((x) => x.id === id));
+    let k = 0;
+    return l.map((x) => (ids.includes(x.id) ? mine[k++] : x));
+  };
+  S.co = { ...S.co, notes: sorted(S.co.notes), canvas: sorted(S.co.canvas) }; // shows at once; main confirms
+  cmd({ type: "reorder", ids });
+  render();
+}
 const deleteAllBtn = (g: NoteGroup) =>
   h("button", { type: "button", id: "all-" + g.key, class: "ghost blue", "aria-label": `Delete all ${g.list.length} ${g.name.toLowerCase()}`, onclick: () => confirmDeleteAll(g) }, "Delete all");
 /** The heading is only there while the group is shown. */
@@ -1583,7 +1579,8 @@ function confirmDeleteAll(g: { key: string; list: CanvasNote[] }) {
   );
 }
 
-function noteItem(n: CanvasNote, key: string, object: string): HTMLElement {
+function noteItem(n: CanvasNote, g: NoteGroup, object: string): HTMLElement {
+  const key = g.key;
   const name = n.number ? `annotation ${n.number}` : n.title || "note";
   const tools: HTMLElement[] = [];
   const place = () => iconBtn("noteAdd", object ? "Add as note" : "Put on canvas", `Put ${name} on the canvas${object ? " as a note" : ""}`, () => cmd({ type: "place", id: n.id }), "put-" + n.id);
@@ -1597,13 +1594,43 @@ function noteItem(n: CanvasNote, key: string, object: string): HTMLElement {
   const sel = S.co.sel;
   const li = h(
     "li",
-    { class: "note", draggable: "true", "aria-current": "note" in sel && sel.note.id === n.id ? "true" : undefined },
+    {
+      class: "note",
+      draggable: "true",
+      "aria-current": "note" in sel && sel.note.id === n.id ? "true" : undefined,
+      title: key === "private" ? "Drag to reorder, or onto the canvas to place it" : "Click to find it on the canvas, double-click to edit it. Drag to reorder.",
+    },
     h("div", { class: "note-head" }, h("span", { class: "title3" }, n.number ? `${n.number} · ${n.title}`.replace(/ · $/, "") : n.title), ...tools),
     h("p", { class: "note-t" }, n.text),
     h("span", { class: "help" }, noteTime(n.createdAt)),
   );
+  // D8 (test build): click finds it on the canvas, double-click opens it in Companion for editing. Notes not on the canvas can't be edited.
+  const onButton = (e: Event) => !!(e.target as Element).closest("button");
+  if (key !== "private") {
+    li.onclick = (e) => !onButton(e) && cmd({ type: "show", id: n.id });
+    li.ondblclick = (e) => {
+      if (onButton(e)) return;
+      switchTab("companion");
+      setTimeout(() => document.getElementById("c-text")?.focus(), 300); // once the selection has arrived
+    };
+  }
+  // D7: drag within the group to reorder
+  li.ondragstart = () => (dragging = { id: n.id, key });
+  li.ondragover = (e: DragEvent) => {
+    if (!dragging || dragging.key !== key || dragging.id === n.id) return;
+    e.preventDefault();
+    li.classList.add("drop-target");
+  };
+  li.ondragleave = () => li.classList.remove("drop-target");
+  li.ondrop = (e: DragEvent) => {
+    e.preventDefault();
+    const d = dragging;
+    dragging = null;
+    if (d && d.key === key && d.id !== n.id) reorder(g, d.id, n.id);
+  };
   // Figma turns this message into its "drop" event at that point of the canvas (Q-C4).
   li.ondragend = (e: DragEvent) => {
+    dragging = null;
     if (e.clientX >= 0 && e.clientY >= 0 && e.clientX <= innerWidth && e.clientY <= innerHeight) return; // let go inside the plugin
     parent.postMessage({ pluginDrop: { clientX: e.clientX, clientY: e.clientY, items: [{ type: "application/x-spud-note", data: n.id }] } }, "*");
   };
@@ -1665,7 +1692,7 @@ function documentationSettings(): Node[] {
         switchCtl({
           id: "s-copy",
           label: "Copy annotated screens into the doc",
-          help: "Each time you annotate something, its screen is also copied into the doc on this page, with the annotation. With several docs, you pick one the first time.",
+          help: "Each time you annotate something, its screen is also copied into the doc on this page, with the annotation. With several docs, you pick one the first time. Without a doc, Spud makes one.",
           checked: S.co.prefs.copyAnnotated,
           onChange: (v) => setPrefs({ copyAnnotated: v }),
         }),
@@ -1713,6 +1740,7 @@ function companionSettings(): Node[] {
         ],
         onSelect: (numbering) => setOptions({ numbering }),
       }),
+      h("span", { class: "help" }, "Changing it renumbers every annotation in this file. Copies inside docs keep their numbers."),
     ),
     h(
       "section",
@@ -2082,7 +2110,6 @@ const VIEWS: Record<Route, () => Node> = {
   account: vAccount,
   repo: vRepo,
   token: vToken,
-  connect: vConnect,
   branch: vBranch,
   home: vHome,
   companion: vCompanion,
@@ -2380,6 +2407,23 @@ window.onmessage = (ev: MessageEvent) => {
       if (S.route === "home" || S.route === "companion" || S.route === "notes") render();
       return;
   }
+};
+
+// Drag the bottom-right corner to resize the window (B2). Figma plugins can't pop out into a window of their own.
+const grip = document.body.appendChild(h("div", { class: "resize-grip", title: "Drag to resize", "aria-hidden": "true" }));
+grip.onpointerdown = (e: PointerEvent) => {
+  e.preventDefault();
+  grip.setPointerCapture(e.pointerId);
+  const start = { x: e.screenX, y: e.screenY, w: innerWidth, h: innerHeight };
+  let size = { width: start.w, height: start.h };
+  grip.onpointermove = (m: PointerEvent) => {
+    size = { width: start.w + m.screenX - start.x, height: start.h + m.screenY - start.y };
+    send({ type: "resize", ...size });
+  };
+  grip.onpointerup = () => {
+    grip.onpointermove = grip.onpointerup = null;
+    send({ type: "resize", ...size, save: true });
+  };
 };
 
 window.addEventListener("keydown", (e) => {

@@ -91,6 +91,11 @@ describe("Add to documentation", () => {
     expect(areas.map((a: Node) => a.layoutMode)).toEqual(["VERTICAL", "HORIZONTAL"]);
     expect(Math.max(...docNode(id).all().filter((x: Node) => x.name === "Wide").map((x: Node) => x.width))).toBeCloseTo(1072);
     expect(wide.width).toBe(2000);
+    // C4: the setting also lays out the screens already in docs
+    await run({ type: "options", options: { numbering: "frame", routing: "around", layout: "beside" } });
+    expect(areas.map((a: Node) => a.layoutMode)).toEqual(["VERTICAL", "VERTICAL"]);
+    await run({ type: "options", options: { numbering: "frame", routing: "around", layout: "below" } });
+    expect(areas.map((a: Node) => a.layoutMode)).toEqual(["HORIZONTAL", "HORIZONTAL"]);
   });
   it("a note goes into the Notes section as a copy, an annotation brings its frame", async () => {
     const { b } = screen("Payment", 375, 800);
@@ -130,11 +135,39 @@ describe("Add to documentation", () => {
   });
 });
 
+describe("Flows in docs (round 3: E2, E3, E5, F13)", () => {
+  it("a connected screen brings its whole flow, screens and arrows only; annotated screens also get a Screen section", async () => {
+    const id = await newDoc({ sections: ["screen", "flow"] });
+    const cart = screen("Cart", 375, 800, 2000);
+    const pay = screen("Pay", 375, 800, 2600);
+    const done = screen("Done", 375, 800, 3200);
+    screen("Alone", 375, 800, 3800);
+    f.page.selection = [cart.b]; // an object on the screen has the arrow: the screen counts as connected
+    await run({ type: "pick", mode: { type: "arrow", id: cart.b.id } });
+    f.page.selection = [pay.n];
+    await co.selectionChanged();
+    f.page.selection = [done.n];
+    await run({ type: "pick", mode: { type: "arrow", id: done.n.id } });
+    f.page.selection = [pay.n];
+    await co.selectionChanged(); // Done → Pay: the order follows the arrows, not the canvas
+    await annotate(pay.n, "pay here");
+    await run({ type: "addToDoc", docId: id, ids: [done.n.id] });
+    const row = docNode(id).all().find((n: Node) => n.data["fds.docRole"] === "flow")!;
+    expect(row.children.filter((n: Node) => !n.name.startsWith("_")).map((n: Node) => n.name)).toEqual(["Cart", "Done", "Pay"]);
+    expect(row.all().some((n: Node) => n.data.companion)).toBe(false); // no annotations in the flow
+    const arrows = f.page.all().filter((n: Node) => n.data.companion && JSON.parse(n.data.companion).type === "arrow").map((n: Node) => JSON.parse(n.data.companion));
+    expect(arrows.filter((a: { fromId: string }) => row.all().some((n: Node) => n.id === a.fromId)).length).toBe(2); // drawn again between the copies
+    expect(secs(id)).toEqual(["screen", "flow"]); // Pay is annotated: its Screen section fills the empty one
+    expect(await markdown(id)).toBe("\n# Doc\n\n## Pay\n\n![Doc screen 1]()\n\n1. **T**: pay here\n\n## Flow\n\n![Cart → Done → Pay]()\n");
+  });
+});
+
 describe("Copy annotated screens into the doc", () => {
   beforeEach(() => run({ type: "prefs", prefs: { ...DEFAULT_COMPANION_PREFS, copyAnnotated: true } }));
-  it("one copy per screen that collects the annotations; nothing without a doc or inside one", async () => {
+  it("one copy per screen that collects the annotations; without a doc main is asked to make one (F1); nothing inside one", async () => {
     const { n, b } = screen("Payment", 375, 800);
-    expect((await annotate(b, "before")).docs).toBeUndefined();
+    const r = await annotate(b, "before");
+    expect([r.docs, r.makeDoc?.title]).toEqual([undefined, "Page 1"]);
     const id = await newDoc({ sections: [] });
     await annotate(b, "one");
     await annotate(n, "two");

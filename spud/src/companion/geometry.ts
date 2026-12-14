@@ -62,6 +62,24 @@ export function readingOrder<T>(items: T[], rect: (t: T) => Rect): T[] {
   return rows.flatMap((row) => row.boxes.sort((a, b) => a.r.x - b.r.x).map((b) => b.t));
 }
 
+/**
+ * Screens of a flow in the order the arrows go (E2): a screen comes after every screen with an arrow to it.
+ * `items` in reading order, which breaks ties and cycles.
+ */
+export function flowOrder<T>(items: T[], arrows: [T, T][]): T[] {
+  const into = new Map(items.map((t) => [t, 0]));
+  for (const [, b] of arrows) into.set(b, (into.get(b) ?? 0) + 1);
+  const left = [...items];
+  const out: T[] = [];
+  while (left.length) {
+    const next = left.find((t) => into.get(t) === 0) ?? left[0];
+    left.splice(left.indexOf(next), 1);
+    out.push(next);
+    for (const [a, b] of arrows) if (a === next) into.set(b, (into.get(b) ?? 0) - 1);
+  }
+  return out;
+}
+
 export const pad2 = (n: number) => String(n).padStart(2, "0");
 
 /**

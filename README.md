@@ -5,9 +5,52 @@ canvas as a **Doc**. Spud turns it into Markdown and syncs it to a GitHub reposi
 spec in their repo, and you keep writing in Figma.
 
 > [!NOTE]
-> If you want to suggest changes, request a feature or report a bug, please see the contribution guidelines first.
+> Spud is an early version, built as part of a master's thesis. Expect rough edges and changes between versions.
+> Currently syncing files is only possible to a GitHub Repository, but further export options might be added in the
 
-## Install for users
+
+## When to use Spud
+
+**Good fit:**
+- Design handovers: developers find the spec in the repository, next to the code.
+- Teams that want design docs versioned in Git, with history and pull requests.
+- Annotating screens while you design, without leaving Figma.
+- Writing specs, user flows and before/after comparisons from existing frames.
+
+**Not a good fit (yet):**
+- Two-way editing. Sync goes from Figma to GitHub only. Edits on GitHub don't come back into Figma.
+- Rich layouts in Markdown. Tables and nested lists inside text frames are flattened, and text colour is lost.
+- Pixel-perfect specs. Spud exports images, not measurements or code.
+- The browser version of Figma. Spud needs the Figma desktop app for now.
+
+
+## Gateway
+
+| |  |  
+|---|---|
+|**[Latest release](https://github.com/iZeColdeBlue/Spud/releases/latest)**| Download the newest version of Spud (zip file)|
+|**[CONTRIBUTING.md](CONTRIBUTING.md)**| How to suggest changes, request features or report bugs|
+|**[Install guide](spud/README.md)**|Step by step instructions, how to install Spud in Figma|
+|**[Issues](https://github.com/iZeColdeBlue/Spud/issues)**|See what's being worked on|
+
+
+## Features
+
+| Feature | What it does |
+|---|---|
+| 📝 **Docs from frames** | Mark any frame as a Doc, or start from a template with **New doc**. Spud converts it to a Markdown file. |
+| 🧩 **Section templates** | Build a doc from ready-made sections: Table, Screens, Flow, Before and after, Notes, Text. |
+| 🗒️ **Companion: notes** | Write notes while you design. Keep them in the plugin, or drag them onto the canvas. |
+| 🔢 **Companion: annotations** | Link a note to an object. Spud places a numbered card next to it and keeps the numbers in order. |
+| ➡️ **Flow arrows** | Connect screens with arrows that route around other frames. Select screens in order and **Create flow**. |
+| 📥 **Add to documentation** | Copy a screen with its annotations, or a whole flow, into a doc in one click. |
+| 🔄 **GitHub sync** | One click commits every changed doc to your repository, with its images. Only changed files are touched. |
+| 🛡️ **Conflict safety** | Spud never overwrites edits made on GitHub, or files it didn't write, without asking you. |
+| 💾 **Local mode** | No GitHub? Download all docs as a `.zip` of Markdown files and images. |
+| 👥 **Shared files** | Repository, branch and folder are saved in the Figma file, so the whole team syncs to the same place. |
+
+
+## Install for Figma
 
 You need the **Figma desktop app**. Development plugins do not run in the browser.
 
@@ -32,14 +75,14 @@ You need the **Figma desktop app**. Development plugins do not run in the browse
    <img width="1600" height="1000" alt="install-06-run" src="https://github.com/user-attachments/assets/4fbfc9e5-300f-42bb-a66b-de3008b69f42" />
 
 
-
 Keep the `Spud` folder where it is. Figma loads the plugin from there, so moving or deleting it breaks the
 plugin.
 
 **Updating:** if you share Figma files with others, everyone should update Spud before anyone opens a shared
 file with the new version. Older versions can't see the updated annotations and would sync docs without them.
 
-## Insrtall for developers
+
+## Install for development
 
 The plugin source lives in [`spud/`](spud/README.md). The release zip contains the built files; if you
 clone the code instead, build it first:
@@ -54,3 +97,19 @@ npm run check      # typecheck + tests
 Then import `spud/manifest.json` as in step 4 above.
 
 Design material (mockups, handovers, design decisions) lives in [`design/`](design/). It is not part of the plugin and is left out of ZIP downloads.
+
+
+## Get involved
+
+Bug reports, ideas, translations, new concepts, pull requests are welcome! Please refer to [CONTRIBUTING.md](https://github.com/iZeColdeBlue/Spud?tab=contributing-ov-file#).
+
+
+## Privacy
+
+- Spud has no server and no tracking. It only connects to `api.github.com`.
+- Spud uses a fine-grained tokento access your GitHub repositories, this token is stored on your computer only (Figma's client storage). 
+- Repository, branch and folder are saved in the Figma file, so everyone with access to the file can see them.
+
+
+## Get in touch
+Do you need more guidance? Want to give feedback or share ideas directly, contact me on LinkedIn [@JakobSchnurrer](https://www.linkedin.com/in/schnurrerjakob/)

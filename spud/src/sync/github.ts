@@ -60,6 +60,8 @@ export class GitHubClient {
       try {
         res = await this.f(this.repoUrl(path), {
           method,
+          // GitHub sends max-age=60: a cached branch head right after a commit made every doc look "not synced" (G1)
+          cache: "no-store",
           headers: {
             Accept: "application/vnd.github+json",
             Authorization: `Bearer ${this.cfg.token}`,

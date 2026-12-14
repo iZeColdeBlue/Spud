@@ -75,13 +75,13 @@ describe("doc frame export (§6.5)", () => {
       t("D", { role: "title" }),
       sec("screen", [t("[Screen name]", { role: "heading", placeholder: "[Screen name]" }), slot("S", [shape("x")])]),
       sec("before-after", [t("Error", { role: "heading" }), frame("row", [col("Before", slot("B", [shape("x")])), col("After", slot("A", []))], { layout: "HORIZONTAL" })]),
-      sec("flow", [t("Flow", { role: "heading" }), area("flow", [tagged(shape("Pay"), { id: "P", x: 500 }), tagged(shape("Cart"), { id: "C" })])]),
+      sec("flow", [t("Flow", { role: "heading" }), tagged(area("flow", [tagged(shape("Pay"), { id: "P", x: 500 }), tagged(shape("Cart"), { id: "C" })]), { id: "F" })]),
       sec("flow", [t("Empty", { role: "heading" }), area("flow", [])]),
       sec("notes", [t("Notes", { role: "heading" }), area("notes", [t("typed", { y: 300 }), tagged(shape("card", { y: 10 }), { note: { title: "Note 05", text: "a\nb" } }), tagged(shape("pic", { y: 600 }), { id: "I" })])]),
       sec("notes", [t("Empty", { role: "heading" }), area("notes", [])]),
     ], { layout: "VERTICAL" });
     expect(md(doc)).toBe(
-      "\n# D\n\n![D screen 1](assets/x/S.png)\n\n## Error\n\n### Before\n\n![D screen 2](assets/x/B.png)\n\n## Flow\n\n![Cart](assets/x/C.png)\n\n![Pay](assets/x/P.png)\n\n## Notes\n\n- **Note 05**: a\n   b\n- typed\n\n![pic](assets/x/I.png)\n",
+      "\n# D\n\n![D screen 1](assets/x/S.png)\n\n## Error\n\n### Before\n\n![D screen 2](assets/x/B.png)\n\n## Flow\n\n![Cart → Pay](assets/x/F.png)\n\n## Notes\n\n- **Note 05**: a\n   b\n- typed\n\n![pic](assets/x/I.png)\n",
     );
   });
 

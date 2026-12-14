@@ -38,6 +38,22 @@ export function nextNumber(by: Numbering, used: { number: number; frame: string;
   return max(used.filter((u) => by === "page" || u[by] === at[by]).map((u) => u.number)) + 1;
 }
 
+/**
+ * New numbers for existing annotations after the numbering setting changed (C1). `group`: what counts on its own
+ * under the new setting (a frame, a page, a page and colour). In reading order of their frames, then by old number.
+ */
+export function renumber(list: { id: string; group: string; frame: number; number: number; createdAt: string }[]): Map<string, number> {
+  const next = new Map<string, number>();
+  const count = new Map<string, number>();
+  const sorted = [...list].sort((a, b) => a.frame - b.frame || a.number - b.number || a.createdAt.localeCompare(b.createdAt));
+  for (const a of sorted) {
+    const n = (count.get(a.group) ?? 0) + 1;
+    count.set(a.group, n);
+    next.set(a.id, n);
+  }
+  return next;
+}
+
 /** A value shown by several canvas layers: the one changed by hand wins over the stored one (§3.10). */
 export const settle = <T>(stored: T, seen: (T | undefined)[]): T => seen.find((v): v is T => v !== undefined && v !== stored) ?? stored;
 

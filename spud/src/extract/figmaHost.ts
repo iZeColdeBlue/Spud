@@ -16,6 +16,8 @@ const KEY = {
   tokenExpires: "fds.tokenExpires",
   user: (fileId: string) => `fds.user:${fileId}`,
   legacySettings: "fds.settings", // pre-split: everything incl. token in clientStorage
+  /** plugin window size, per person */
+  size: "fds.windowSize",
 } as const;
 const DOC_TYPES = ["FRAME", "SECTION", "COMPONENT"] as const;
 const isDocType = (t: string) => (DOC_TYPES as readonly string[]).includes(t);
@@ -23,6 +25,14 @@ const isDocType = (t: string) => (DOC_TYPES as readonly string[]).includes(t);
 export const host = {
   showUI(html: string): void {
     figma.showUI(html, { width: 468, height: 760 });
+    // the size this person dragged it to last time (B2)
+    figma.clientStorage.getAsync(KEY.size).then((s: { width: number; height: number } | undefined) => s && figma.ui.resize(s.width, s.height), () => {});
+  },
+  async resize(width: number, height: number, save = false): Promise<void> {
+    const w = Math.round(Math.min(1200, Math.max(360, width)));
+    const h = Math.round(Math.min(1400, Math.max(480, height)));
+    figma.ui.resize(w, h);
+    if (save) await figma.clientStorage.setAsync(KEY.size, { width: w, height: h });
   },
   onMessage(handler: (m: UIToMain) => void): void {
     figma.ui.onmessage = (m: unknown) => handler(m as UIToMain);
@@ -159,9 +169,10 @@ export const host = {
   },
 
   /** New doc (HANDOFF-04 §5.1): build the frame, mark it, select it and zoom to it. */
-  async newDoc(d: NewDoc, takenRelPaths: string[]): Promise<string> {
+  async newDoc(d: NewDoc, takenRelPaths: string[], show = true): Promise<string> {
     const frame = await buildDocFrame(d);
     const { docId } = markNode(frame, takenRelPaths);
+    if (!show) return docId; // made by itself while annotating: the canvas stays where it is
     figma.currentPage.selection = [frame];
     figma.viewport.scrollAndZoomIntoView([frame]);
     return docId;
