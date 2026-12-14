@@ -1,7 +1,7 @@
 name: Feature request
 description: A short idea for something Spud should do. No design work needed.
 title: "[Feature]: "
-labels: ["enhancement", "triage"]
+labels: ["feature request", "triage"]
 body:
   - type: markdown
     attributes:
