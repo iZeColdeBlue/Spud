@@ -1,7 +1,8 @@
-name: Bug report
+name: Report a problem (bug)
 description: Something in Spud doesn't work as it should.
 title: "[Bug]: "
 labels: ["bug", "triage"]
+type: "bug"
 body:
   - type: markdown
     attributes:
@@ -18,16 +19,17 @@ body:
     validations:
       required: true
 
-  - type: dropdown
-    id: storage
-    attributes:
-      label: Where do your docs go?
-      options:
-        - GitHub sync
-        - Local mode (.zip download)
-        - Not set up yet
-    validations:
-      required: true
+
+#  - type: dropdown
+#    id: storage
+#    attributes:
+#      label: Where do your docs go?
+#      options:
+#        - GitHub sync
+#        - Local mode (.zip download)
+#        - Not set up yet
+#    validations:
+#      required: true
 
   - type: textarea
     id: what-happened
@@ -47,14 +49,14 @@ body:
         3. Click "Sync"
         4. See error
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: expected
     attributes:
       label: What did you expect instead?
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: screenshots
@@ -62,8 +64,8 @@ body:
       label: Screenshots or recording
       description: Drag images or a short video in here. Very helpful for anything visual.
 
-  - type: input
-    id: environment
-    attributes:
-      label: Operating system
-      placeholder: macOS 15, Windows 11, …
+#  - type: input
+#    id: environment
+#    attributes:
+#      label: Operating system
+#      placeholder: macOS 15, Windows 11, …
