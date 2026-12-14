@@ -3,7 +3,8 @@
 Thanks for helping! Spud is a small project built during a master's thesis. Designers and developers are both
 welcome, and you don't need to write code to make a real difference.
 
-By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
+> [!IMPORTANT]
+> By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 - [Ground rules](#ground-rules)
 - [How issues move: labels](#how-issues-move-labels)
@@ -15,11 +16,10 @@ By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 | You want to … | Do this |
 |---|---|
-| Report something broken | Open a **[Bug report](https://github.com/iZeColdeBlue/Spud/issues/new?template=bug.yml)**. Include your Spud version. |
+| Report something broken | Open a **[Bug report](https://github.com/iZeColdeBlue/Spud/issues/new?template=bug.yml)**. Explain what doesn't work.|
 | Suggest a quick idea | Open a **[Feature request](https://github.com/iZeColdeBlue/Spud/issues/new?template=feature-request.yml)**. A few sentences and why you need it are enough. |
 | Pitch a worked-out concept or design | Open a **[Proposal](https://github.com/iZeColdeBlue/Spud/issues/new?template=proposal.yml)** with screens and a user story. |
 | Fix a typo or a small bug | Open a pull request directly. No issue needed. |
-| Change how a feature works, or add one | Open an issue first and wait for it to be labelled `ready`. This saves you work on something that won't be merged. |
 | Ask a question | Reach out on [LinkedIn](https://www.linkedin.com/in/schnurrerjakob/). |
 
 All code changes go through pull requests. Nothing is pushed to `develop` directly.
@@ -68,7 +68,7 @@ changes, copy, icons or whole flows, without touching code.
 
 1. Find an issue labelled `needs concept`, or open a **Proposal** for your own idea.
 2. Duplicate the Figma file and design your solution with its components and variables.
-3. Post your screens, a Figma link, and a short explanation in the issue. Include a user story:
+3. Post your screens, a Figma link, and a short explanation in the issue. If possible, include a user story:
    *"As a …, I want to …, so that …"*.
 4. We discuss it in the issue. When it is agreed, it gets the `ready` label.
 5. Optional, if you want to go further: write a handover like the ones in [`design/`](design/)

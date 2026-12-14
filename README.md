@@ -8,6 +8,15 @@ spec in their repo, and you keep writing in Figma.
 > Spud is an early version, built as part of a master's thesis. Expect rough edges and changes between versions.
 > Currently syncing files is only possible to a GitHub Repository, but further export options might be added in the
 
+## Gateway
+
+| |  |  
+|---|---|
+|**[Latest release](https://github.com/iZeColdeBlue/Spud/releases/latest)**| Download the newest version of Spud (zip file)|
+|**[CONTRIBUTING.md](CONTRIBUTING.md)**| How to suggest changes, request features or report bugs|
+|**[Install guide](#Install-for-Figma)**|Step by step instructions, how to install Spud in Figma|
+|**[Issues](https://github.com/iZeColdeBlue/Spud/issues)**|See what's being worked on|
+
 
 ## When to use Spud
 
@@ -22,16 +31,6 @@ spec in their repo, and you keep writing in Figma.
 - Rich layouts in Markdown. Tables and nested lists inside text frames are flattened, and text colour is lost.
 - Pixel-perfect specs. Spud exports images, not measurements or code.
 - The browser version of Figma. Spud needs the Figma desktop app for now.
-
-
-## Gateway
-
-| |  |  
-|---|---|
-|**[Latest release](https://github.com/iZeColdeBlue/Spud/releases/latest)**| Download the newest version of Spud (zip file)|
-|**[CONTRIBUTING.md](CONTRIBUTING.md)**| How to suggest changes, request features or report bugs|
-|**[Install guide](spud/README.md)**|Step by step instructions, how to install Spud in Figma|
-|**[Issues](https://github.com/iZeColdeBlue/Spud/issues)**|See what's being worked on|
 
 
 ## Features
