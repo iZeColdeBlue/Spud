@@ -109,6 +109,10 @@ Bug reports, ideas, translations, new concepts, pull requests are welcome! Pleas
 - Spud uses a fine-grained tokento access your GitHub repositories, this token is stored on your computer only (Figma's client storage). 
 - Repository, branch and folder are saved in the Figma file, so everyone with access to the file can see them.
 
+## Contributors
+### Testers
+[Florian Prassé](https://www.florianprassee.at/); [Sara Waldenberger](https://www.linkedin.com/in/sara-waldenberger-6345231a7/), [Arinze Clinton](https://www.linkedin.com/in/arinzeclinton/)
+
 
 ## Get in touch
 Do you need more guidance? Want to give feedback or share ideas directly, contact me on LinkedIn [@JakobSchnurrer](https://www.linkedin.com/in/schnurrerjakob/)
