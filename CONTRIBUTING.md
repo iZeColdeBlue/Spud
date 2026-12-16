@@ -24,29 +24,7 @@ Everyone is welcome, designers, developers and anyone who wants to contribute, a
 | Fix a typo or a small bug | Open a pull request directly. No issue needed. |
 | Ask a question | Reach out on [LinkedIn](https://www.linkedin.com/in/schnurrerjakob/). |
 
-All code changes go through pull requests. Nothing is pushed to `develop` directly.
-
-
-## How issues move: labels
-
-Every new issue starts with `triage`. From there:
-
-```
-triage ─┬─ bug ─────────────────────────────────────────────▶ ready ─▶ PR ─▶ closed
-        └─ enhancement / proposal ─▶ needs concept ─▶ needs evaluation ─▶ ready ─▶ PR ─▶ closed
-```
-
-| Label | Meaning |
-|---|---|
-| `triage` | New. Nobody has looked at it yet. |
-| `bug` | Something is broken. |
-| `enhancement` | A feature request. |
-| `proposal` | A worked-out concept, usually with screens. |
-| `needs concept` | The idea is good, but it needs design work before anyone can build it. Designers, this is your label. |
-| `needs evaluation` | A concept exists. The maintainer checks if it fits Spud and how big it is. |
-| `ready` | Agreed. Anyone can pick it up. Comment on the issue so nobody does the same work twice. |
-| `good first issue` | Small and well defined. A good place to start. |
-| `wontfix` | Doesn't fit Spud right now. The issue explains why. |
+Contributions go through pull requests.
 
 ## Things anyone can do
 
@@ -66,12 +44,12 @@ changes, copy, icons or whole flows, without touching code.
 ### What you get
 
 - **The Spud Figma file** with all components and variables (colours, spacing, type) used in the plugin.
-  Duplicate it and build your own screens from the same parts. *Link: coming soon.*
+  Duplicate it and build your own screens from the same parts. [`Design System Files`] (https://github.com/iZeColdeBlue/Spud/tree/develop/design)
 - **The design tokens** in [`design/handover/tokens/`](design/handover/tokens/) (`tokens.css` and `tokens.json`).
   These are the same values the plugin's code uses.
 - **The `CLAUDE.md` used to design Spud.** It holds the design rules and instructions given to Claude while
-  designing. Use it with Claude (or another AI tool) to explore ideas in the Spud style. *Link: coming soon.*
-- **Past handovers** in [`design/`](design/). Each `handover-NN/` folder shows how a design went from
+  designing. Use it with Claude (or another AI tool) to explore ideas in the Spud style. [`Design System Files`] (https://github.com/iZeColdeBlue/Spud/tree/develop/design)
+- **Past handovers** in [`design/documents/`](design/documents/). Each `handover-NN/` folder shows how a design went from
   screens to code: `HANDOFF.md` (the spec), `PROMPT.md` (the instruction for Claude Code), `screens/`.
   The `*-decisions.md` files record what was decided and why.
 
@@ -144,3 +122,26 @@ TypeScript so they can be tested without Figma. More detail is in [`spud/README.
 4. Write a clear description: what changed, why, and how you tested it. Add screenshots for anything
    visible. The pull request template guides you.
 5. If you changed what the user sees, say if you tested it in Figma or only in the UI harness.
+
+
+## How issues move: labels
+
+Every new issue starts with `triage`. From there:
+
+```
+triage ─┬─ bug ─────────────────────────────────────────────▶ ready for dev ─▶ PR ─▶ closed
+        └─ feature request / proposal ─▶ concept needed ─▶ evaluation needed ─▶ ready for dev ─▶ PR ─▶ closed
+```
+
+| Label | Meaning |
+|---|---|
+| `triage` | New. Nobody has looked at it yet. |
+| `bug` | Something is broken. |
+| `feature request` | A feature request or something you want Spud to do but it can't do it yet. |
+| `proposal` | A worked-out concept, usually with screens. |
+| `concept needed` | The idea is good, but it needs design work before anyone can build it. Designers, this is your label. |
+| `evaluation needed` | A concept exists. The maintainer checks if it fits Spud and how big it is. |
+| `ready` | Agreed. Anyone can pick it up. Comment on the issue so nobody does the same work twice. |
+| `good first issue` | Small and well defined. A good place to start. |
+| `wontfix` | Doesn't fit Spud right now. The issue explains why. |
+
