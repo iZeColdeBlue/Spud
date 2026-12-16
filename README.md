@@ -111,7 +111,7 @@ Bug reports, ideas, translations, new concepts, pull requests are welcome! Pleas
 
 ## Contributors
 ### Testers
-[Florian Prassé](https://www.florianprassee.at/); [Sara Waldenberger](https://www.linkedin.com/in/sara-waldenberger-6345231a7/), [Arinze Clinton](https://www.linkedin.com/in/arinzeclinton/)
+[Florian Prassé](https://www.florianprassee.at/); [Sara Waldenberger](https://www.linkedin.com/in/sara-waldenberger-6345231a7/); [Arinze Clinton](https://www.linkedin.com/in/arinzeclinton/); [Kate Pysanka](https://www.linkedin.com/in/kate-pysanka/); [Veronika Poštrak](https://www.linkedin.com/in/veronikapostrak/); [Genovefa Zourkou](https://www.linkedin.com/in/genovefa-zourkou/)
 
 
 ## Get in touch
