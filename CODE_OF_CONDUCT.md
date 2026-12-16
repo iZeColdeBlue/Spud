@@ -13,7 +13,7 @@ In short:
 
 Spud is built for designers, so many contributors won't be developers, and that's the point. Designers and developers should meet each other halfway: developers, explain technical decisions in plain words; designers, explain the problem you are solving, not only the screen you want. Ask when something is unclear. Nobody needs to know everything.
 
-Using AI to write code, docs or create designs is welcome. Spud itself is built with AI. If you're a designer, you'll likely need AI to code your changes, and that's fine. 
+Using AI to write code, docs or create designs is welcome. Spud itself is built with AI. If you don't code, Ai can help you build your changes. 
 Please consider these three things:
 
 - **Be honest.** Say in your pull request that you used AI, and for which parts.
@@ -24,5 +24,5 @@ Please consider these three things:
 
 ## Reporting
 
-If someone breaks these rules, contact the maintainer on [LinkedIn](https://www.linkedin.com/in/schnurrerjakob/).
+If someone breaks these rules, contact the maintainer on [LinkedIn](https://www.linkedin.com/in/schnurrerjakob/) or via email.
 Reports are handled confidentially. Harmful comments, issues or pull requests might be removed, and  people who break the rules blocked.
