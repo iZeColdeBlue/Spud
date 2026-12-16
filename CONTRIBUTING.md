@@ -1,7 +1,7 @@
 # Contributing to Spud
 
-Thanks for helping! Spud is a small project built during a master's thesis. Designers and developers are both
-welcome, and you don't need to write code to make a real difference.
+Thanks for helping! Spud is a small project built during a master's thesis. 
+Everyone is welcome, designers, developers and anyone who wants to contribute, and you don't need to write code, any contribution helps.
 
 > [!IMPORTANT]
 > By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
@@ -9,6 +9,7 @@ welcome, and you don't need to write code to make a real difference.
 **Contents**
 - [Ground rules](#ground-rules)
 - [How issues move: labels](#how-issues-move-labels)
+- [Things anyone can do](#things-anyone-can-do)
 - [For designers](#for-designers)
 - [For developers](#for-developers)
 
@@ -46,6 +47,15 @@ triage ─┬─ bug ───────────────────�
 | `ready` | Agreed. Anyone can pick it up. Comment on the issue so nobody does the same work twice. |
 | `good first issue` | Small and well defined. A good place to start. |
 | `wontfix` | Doesn't fit Spud right now. The issue explains why. |
+
+## Things anyone can do
+
+If you don't have the time to make a bigger contribution or don't feel confident enough, there are some more simple ways that you can still support to this project:
+1. **Report bugs** - Something doesn't work as it should? Something is not working? Great, that you found it! Tell us so we can fix it!
+2. **Give feedback** - You use the plugin and you (don't) enjoy using it? tell us what works for you or what doesn't!
+3. **Ask/Vote for new features** - Spud can't do something you would need? Open an issue and ask for a new feature.
+4. **Tell others about this project** - Spread the word, the more people know about Spud and the more people use it, more people might help to make Spud better.
+5. **Be an active community member** - Even if you don't have the time to work on a concept or code a feature, you can still advocate for the things you want to see next.
 
 
 ## For designers
