@@ -1,7 +1,7 @@
 # Contributing to Spud
 
-Thanks for helping! Spud is a small project built during a master's thesis. Designers and developers are both
-welcome, and you don't need to write code to make a real difference.
+Thanks for helping! Spud is a small project built during a master's thesis. 
+Everyone is welcome, designers, developers and anyone who wants to contribute, and you don't need to write code, any contribution helps.
 
 > [!IMPORTANT]
 > By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
@@ -9,6 +9,7 @@ welcome, and you don't need to write code to make a real difference.
 **Contents**
 - [Ground rules](#ground-rules)
 - [How issues move: labels](#how-issues-move-labels)
+- [Things anyone can do](#things-anyone-can-do)
 - [For designers](#for-designers)
 - [For developers](#for-developers)
 
@@ -23,29 +24,16 @@ welcome, and you don't need to write code to make a real difference.
 | Fix a typo or a small bug | Open a pull request directly. No issue needed. |
 | Ask a question | Reach out on [LinkedIn](https://www.linkedin.com/in/schnurrerjakob/). |
 
-All code changes go through pull requests. Nothing is pushed to `develop` directly.
+Contributions go through pull requests.
 
+## Things anyone can do
 
-## How issues move: labels
-
-Every new issue starts with `triage`. From there:
-
-```
-triage ─┬─ bug ─────────────────────────────────────────────▶ ready ─▶ PR ─▶ closed
-        └─ enhancement / proposal ─▶ needs concept ─▶ needs evaluation ─▶ ready ─▶ PR ─▶ closed
-```
-
-| Label | Meaning |
-|---|---|
-| `triage` | New. Nobody has looked at it yet. |
-| `bug` | Something is broken. |
-| `enhancement` | A feature request. |
-| `proposal` | A worked-out concept, usually with screens. |
-| `needs concept` | The idea is good, but it needs design work before anyone can build it. Designers, this is your label. |
-| `needs evaluation` | A concept exists. The maintainer checks if it fits Spud and how big it is. |
-| `ready` | Agreed. Anyone can pick it up. Comment on the issue so nobody does the same work twice. |
-| `good first issue` | Small and well defined. A good place to start. |
-| `wontfix` | Doesn't fit Spud right now. The issue explains why. |
+If you don't have the time to make a bigger contribution or don't feel confident enough, there are some more simple ways that you can still support to this project:
+1. **Report bugs** - Something doesn't work as it should? Something is not working? Great, that you found it! Tell us so we can fix it!
+2. **Give feedback** - You use the plugin and you (don't) enjoy using it? tell us what works for you or what doesn't!
+3. **Ask/Vote for new features** - Spud can't do something you would need? Open an issue and ask for a new feature.
+4. **Tell others about this project** - Spread the word, the more people know about Spud and the more people use it, more people might help to make Spud better.
+5. **Be an active community member** - Even if you don't have the time to work on a concept or code a feature, you can still advocate for the things you want to see next.
 
 
 ## For designers
@@ -56,22 +44,22 @@ changes, copy, icons or whole flows, without touching code.
 ### What you get
 
 - **The Spud Figma file** with all components and variables (colours, spacing, type) used in the plugin.
-  Duplicate it and build your own screens from the same parts. *Link: coming soon.*
+  Duplicate it and build your own screens from the same parts. [`Design System Files`](https://github.com/iZeColdeBlue/Spud/tree/develop/design)
 - **The design tokens** in [`design/handover/tokens/`](design/handover/tokens/) (`tokens.css` and `tokens.json`).
   These are the same values the plugin's code uses.
 - **The `CLAUDE.md` used to design Spud.** It holds the design rules and instructions given to Claude while
-  designing. Use it with Claude (or another AI tool) to explore ideas in the Spud style. *Link: coming soon.*
-- **Past handovers** in [`design/`](design/). Each `handover-NN/` folder shows how a design went from
+  designing. Use it with Claude (or another AI tool) to explore ideas in the Spud style. [`Design System Files`](https://github.com/iZeColdeBlue/Spud/tree/develop/design)
+- **Past handovers** in [`design/documents/`](design/documents/). Each `handover-NN/` folder shows how a design went from
   screens to code: `HANDOFF.md` (the spec), `PROMPT.md` (the instruction for Claude Code), `screens/`.
   The `*-decisions.md` files record what was decided and why.
 
 ### How to contribute a design
 
-1. Find an issue labelled `needs concept`, or open a **Proposal** for your own idea.
+1. Find an issue labelled `concept needed`, or open a **Proposal** for your own idea.
 2. Duplicate the Figma file and design your solution with its components and variables.
 3. Post your screens, a Figma link, and a short explanation in the issue. If possible, include a user story:
    *"As a …, I want to …, so that …"*.
-4. We discuss it in the issue. When it is agreed, it gets the `ready` label.
+4. We discuss it in the issue. When it is agreed, it gets the `ready for dev` label.
 5. Optional, if you want to go further: write a handover like the ones in [`design/`](design/)
    (a `HANDOFF.md` spec plus screens) and open a pull request that adds it as `design/handover-NN/`.
    A developer, or Claude Code, can then build from it.
@@ -134,3 +122,26 @@ TypeScript so they can be tested without Figma. More detail is in [`spud/README.
 4. Write a clear description: what changed, why, and how you tested it. Add screenshots for anything
    visible. The pull request template guides you.
 5. If you changed what the user sees, say if you tested it in Figma or only in the UI harness.
+
+
+## How issues move: labels
+
+Every new issue starts with `triage`. From there:
+
+```
+triage ─┬─ bug ─────────────────────────────────────────────▶ ready for dev ─▶ PR ─▶ closed
+        └─ feature request / proposal ─▶ concept needed ─▶ evaluation needed ─▶ ready for dev ─▶ PR ─▶ closed
+```
+
+| Label | Meaning |
+|---|---|
+| `triage` | New. Nobody has looked at it yet. |
+| `bug` | Something is broken. |
+| `feature request` | A feature request or something you want Spud to do but it can't do it yet. |
+| `proposal` | A worked-out concept, usually with screens. |
+| `concept needed` | The idea is good, but it needs design work before anyone can build it. Designers, this is your label. |
+| `evaluation needed` | A concept exists. The maintainer checks if it fits Spud and how big it is. |
+| `ready` | Agreed. Anyone can pick it up. Comment on the issue so nobody does the same work twice. |
+| `good first issue` | Small and well defined. A good place to start. |
+| `wontfix` | Doesn't fit Spud right now. The issue explains why. |
+
