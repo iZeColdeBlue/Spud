@@ -44,22 +44,22 @@ changes, copy, icons or whole flows, without touching code.
 ### What you get
 
 - **The Spud Figma file** with all components and variables (colours, spacing, type) used in the plugin.
-  Duplicate it and build your own screens from the same parts. [`Design System Files`] (https://github.com/iZeColdeBlue/Spud/tree/develop/design)
+  Duplicate it and build your own screens from the same parts. [`Design System Files`](https://github.com/iZeColdeBlue/Spud/tree/develop/design)
 - **The design tokens** in [`design/handover/tokens/`](design/handover/tokens/) (`tokens.css` and `tokens.json`).
   These are the same values the plugin's code uses.
 - **The `CLAUDE.md` used to design Spud.** It holds the design rules and instructions given to Claude while
-  designing. Use it with Claude (or another AI tool) to explore ideas in the Spud style. [`Design System Files`] (https://github.com/iZeColdeBlue/Spud/tree/develop/design)
+  designing. Use it with Claude (or another AI tool) to explore ideas in the Spud style. [`Design System Files`](https://github.com/iZeColdeBlue/Spud/tree/develop/design)
 - **Past handovers** in [`design/documents/`](design/documents/). Each `handover-NN/` folder shows how a design went from
   screens to code: `HANDOFF.md` (the spec), `PROMPT.md` (the instruction for Claude Code), `screens/`.
   The `*-decisions.md` files record what was decided and why.
 
 ### How to contribute a design
 
-1. Find an issue labelled `needs concept`, or open a **Proposal** for your own idea.
+1. Find an issue labelled `concept needed`, or open a **Proposal** for your own idea.
 2. Duplicate the Figma file and design your solution with its components and variables.
 3. Post your screens, a Figma link, and a short explanation in the issue. If possible, include a user story:
    *"As a …, I want to …, so that …"*.
-4. We discuss it in the issue. When it is agreed, it gets the `ready` label.
+4. We discuss it in the issue. When it is agreed, it gets the `ready for dev` label.
 5. Optional, if you want to go further: write a handover like the ones in [`design/`](design/)
    (a `HANDOFF.md` spec plus screens) and open a pull request that adds it as `design/handover-NN/`.
    A developer, or Claude Code, can then build from it.
