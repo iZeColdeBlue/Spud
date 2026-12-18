@@ -6,7 +6,7 @@ spec in their repo, and you keep writing in Figma.
 
 > [!NOTE]
 > Spud is an early version, built as part of a master's thesis. Expect rough edges and changes between versions.
-> Currently syncing files is only possible to a GitHub Repository, but further export options might be added in the
+> Currently syncing files is only possible to a GitHub Repository, but further export options might be added in the next version.
 
 ## Gateway
 
@@ -22,7 +22,7 @@ spec in their repo, and you keep writing in Figma.
 
 **Good fit:**
 - Design handovers: developers find the spec in the repository, next to the code.
-- Teams that want design docs versioned in Git, with history and pull requests.
+- Teams that want design docs versioned in Git.
 - Annotating screens while you design, without leaving Figma.
 - Writing specs, user flows and before/after comparisons from existing frames.
 
@@ -106,7 +106,7 @@ Bug reports, ideas, translations, new concepts, pull requests are welcome! Pleas
 ## Privacy
 
 - Spud has no server and no tracking. It only connects to `api.github.com`.
-- Spud uses a fine-grained tokento access your GitHub repositories, this token is stored on your computer only (Figma's client storage). 
+- Spud uses a fine-grained token to access your GitHub repositories, this token is stored on your computer only (Figma's client storage). 
 - Repository, branch and folder are saved in the Figma file, so everyone with access to the file can see them.
 
 ## Contributors
