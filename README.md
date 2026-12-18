@@ -8,6 +8,11 @@ spec in their repo, and you keep writing in Figma.
 > Spud is an early version, built as part of a master's thesis. Expect rough edges and changes between versions.
 > Currently syncing files is only possible to a GitHub Repository, but further export options might be added in the
 
+## For designers
+
+You can help without code or Git. Pick an [open design task](https://github.com/iZeColdeBlue/Spud/issues?q=is%3Aopen+label%3A%22concept+needed%22), or read [how to contribute a design](CONTRIBUTING.md#for-designers). Tasks are called "issues" on GitHub: each one is a post you can comment on. Colors and components are in the [design files](design/).
+
+
 ## Gateway
 
 | |  |  
@@ -76,6 +81,7 @@ You need the **Figma desktop app**. Development plugins do not run in the browse
 
 Keep the `Spud` folder where it is. Figma loads the plugin from there, so moving or deleting it breaks the
 plugin.
+
 
 **Updating:** if you share Figma files with others, everyone should update Spud before anyone opens a shared
 file with the new version. Older versions can't see the updated annotations and would sync docs without them.
