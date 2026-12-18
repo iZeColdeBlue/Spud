@@ -59,7 +59,7 @@ changes, copy, icons or whole flows, without touching code.
 2. Duplicate the Figma file and design your solution with its components and variables.
 3. Post your screens, a Figma link, and a short explanation in the issue. If possible, include a user story:
    *"As a …, I want to …, so that …"*.
-4. We discuss it in the issue. When it is agreed, it gets the `ready for dev` label.
+4. We discuss it in the issue. When it is agreed, it gets the `ready for dev` label. (Currently the project is still in early stages and most decisions will be made by the maintainer.)
 5. Optional, if you want to go further: write a handover like the ones in [`design/`](design/)
    (a `HANDOFF.md` spec plus screens) and open a pull request that adds it as `design/handover-NN/`.
    A developer, or Claude Code, can then build from it.
