@@ -21,6 +21,7 @@ You can help without code or Git. Pick an [open design task](https://github.com/
 |**[CONTRIBUTING.md](CONTRIBUTING.md)**| How to suggest changes, request features or report bugs|
 |**[Install guide](#Install-for-Figma)**|Step by step instructions, how to install Spud in Figma|
 |**[Issues](https://github.com/iZeColdeBlue/Spud/issues)**|See what's being worked on|
+|**[What changed and why](design/documents/Spud%20Changelog%20%28v0.2%29.pdf)**|Key design changes from v0.1 to v0.2|
 
 
 ## When to use Spud

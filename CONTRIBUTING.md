@@ -45,8 +45,7 @@ changes, copy, icons or whole flows, without touching code.
 
 - **The Spud Figma file** with all components and variables (colours, spacing, type) used in the plugin.
   Duplicate it and build your own screens from the same parts. [`Design System Files`](https://github.com/iZeColdeBlue/Spud/tree/develop/design)
-- **The design tokens** in [`design/handover/tokens/`](design/handover/tokens/) (`tokens.css` and `tokens.json`).
-  These are the same values the plugin's code uses.
+- **The design tokens** in [`design/documents/handover/tokens/`](design/documents/handover/tokens/)
 - **The `CLAUDE.md` used to design Spud.** It holds the design rules and instructions given to Claude while
   designing. Use it with Claude (or another AI tool) to explore ideas in the Spud style. [`Design System Files`](https://github.com/iZeColdeBlue/Spud/tree/develop/design)
 - **Past handovers** in [`design/documents/`](design/documents/). Each `handover-NN/` folder shows how a design went from
