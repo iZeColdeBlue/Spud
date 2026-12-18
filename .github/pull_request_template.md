@@ -11,3 +11,7 @@
 ## Screenshots
 
 <!-- Before / after, for anything the user can see. -->
+
+## AI use
+
+AI used for: (or none)

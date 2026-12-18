@@ -39,6 +39,14 @@ body:
       required: false
 
   - type: textarea
+    id: options
+    attributes:
+      label: Options considered
+      description: Optional. Other ways to solve this, and why you did not pick them.
+    validations:
+      required: false
+
+  - type: textarea
     id: screens
     attributes:
       label: Screens and links
